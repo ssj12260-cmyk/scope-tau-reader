@@ -251,6 +251,7 @@ class MonteCarloResult:
     """구간 하나의 몬테카를로 결과."""
 
     tau: dict[str, np.ndarray]   # 방법 이름(METHODS) → 실행마다의 τ
+    v_start: np.ndarray          # 실행마다의 시작 전압(τ가 무엇에 민감한지 볼 때 쓴다)
     read_runs: int               # '판독'으로 판정된 실행 수
     n_runs: int
 
@@ -260,13 +261,16 @@ def monte_carlo(image: np.ndarray, config: AnalysisConfig, sigma_px: float, n_ru
     """구간 이름 → 몬테카를로 결과. 시드를 정해 두어 같은 결과를 다시 얻을 수 있다."""
     rng = np.random.default_rng(seed)
     taus = {seg.label: {m: [] for m in METHODS} for seg in config.segments}
+    starts = {seg.label: [] for seg in config.segments}
     reads = {seg.label: 0 for seg in config.segments}
     for _ in range(n_runs):
         result = analyze(image, perturbed_config(config, sigma_px, rng, corners_only))
         for seg in result.segments:
             reads[seg.label] += seg.status == STATUS_READ
+            starts[seg.label].append(seg.v_start)
             for method in METHODS:
                 taus[seg.label][method].append(getattr(seg, method))
     return {label: MonteCarloResult(tau={m: np.array(v) for m, v in methods.items()},
-                                    read_runs=reads[label], n_runs=n_runs)
+                                    v_start=np.array(starts[label]), read_runs=reads[label],
+                                    n_runs=n_runs)
             for label, methods in taus.items()}

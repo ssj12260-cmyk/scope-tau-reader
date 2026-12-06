@@ -436,7 +436,15 @@ def monte_carlo_section(reports: list[PhotoReport]) -> list[str]:
                 lines.append(f"| {seg.label} | {cond.name} | {mc.read_runs}/{mc.n_runs} | "
                              f"{cells[0]} | {cells[1]} |")
     lines += ["", "- 보류 구간은 판독 횟수만 본다(진단값은 수십 자릿수까지 흩어져 평균이 의미 없다).",
-              "- 판독 횟수: 대응점을 흔들어도 판정이 바뀌지 않는지(판정의 안정성)를 보여 준다.", ""]
+              "- 판독 횟수: 대응점을 흔들어도 판정이 바뀌지 않는지(판정의 안정성)를 보여 준다."]
+    for rep in reports:
+        for seg in rep.read_segments():
+            for cond in MC_CONDITIONS:
+                mc = rep.monte_carlo[cond.key][seg.label]
+                corr = float(np.corrcoef(mc.v_start, mc.tau["tau_fit"])[0, 1])
+                lines.append(f"- {seg.label}({cond.name}): 시작 전압(첫 표본) {mc.v_start.min():.3f}"
+                             f" ~ {mc.v_start.max():.3f} V, 시작 전압과 τ(전체 곡선)의 상관계수 {corr:.2f}")
+    lines.append("")
     return lines
 
 
