@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,15 @@ def markdown_summary(set_name: str, rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def largest_rk4_step_ratio() -> float:
+    """dev·final 정답 파일 전체에서 RK4 적분 간격 / τ의 최댓값."""
+    ratios = []
+    for path in (ROOT / "data" / "truth").glob("*/*.json"):
+        info = json.loads(path.read_text(encoding="utf-8"))
+        ratios.append(info["rk4_step_s"] / info["tau_s"])
+    return max(ratios)
+
+
 def save_example_overlays(rows: list[dict], set_name: str) -> None:
     """정답 τ가 중간인 원본 하나의 정상·잘린 화면 오버레이."""
     normal = sorted(by_condition(rows, "normal"), key=lambda r: r["tau_true_ms"])
@@ -68,7 +78,7 @@ def run(set_name: str) -> None:
         plots.plot_timescale(rows, RESULTS / "timescale_input_error_check.png")
         plots.plot_truncation(rows, RESULTS / "truncation_hold_outcomes.png")
         plots.plot_method_summary(method_table(rows), RESULTS / "method_error_summary.png")
-        plots.plot_generator_error(RESULTS / "generator_rk4_vs_euler.png")
+        plots.plot_generator_error(RESULTS / "generator_rk4_vs_euler.png", largest_rk4_step_ratio())
         save_example_overlays(rows, set_name)
     print(f"== {set_name}: 화면 {len(rows)}건 ==")
     for c in all_criteria(rows):

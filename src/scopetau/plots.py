@@ -107,7 +107,7 @@ def plot_timescale(rows: list[dict], path: Path) -> None:
     ax.set_xlabel("최종 합성 원본")
     ax.set_ylabel("같은 사진 대비 τ 변화율 (%)")
     ax.set_title("시간 눈금을 1.05배로 잘못 입력했을 때 추정값 변화(사진은 동일)")
-    ax.legend(fontsize=8, loc="lower right")
+    ax.legend(fontsize=8, loc="upper center", ncol=3)
     _save(fig, path)
 
 
@@ -124,17 +124,23 @@ def plot_truncation(rows: list[dict], path: Path) -> None:
     ax1.bar(names, outside, bottom=within, color="#e03131", label="판독 · 오차 ±5% 밖(잘못 확정)")
     ax1.bar(names, held, bottom=within + outside, color="#adb5bd", label="판독 보류")
     for i, (w, o, h) in enumerate(zip(within, outside, held)):
-        ax1.text(i, w + o + h + 0.2, f"보류 {h} · 이내 {w} · 밖 {o}", ha="center", fontsize=8.5)
-    ax1.set_ylim(0, max(within + outside + held) + 2.5)
+        bottom = 0
+        for count in (w, o, h):  # 각 막대 조각 가운데에 건수를 적는다
+            if count:
+                ax1.text(i, bottom + count / 2, f"{count}", ha="center", va="center", fontsize=10,
+                         color="white", fontweight="bold")
+            bottom += count
+    totals = within + outside + held
+    ax1.set_ylim(0, max(totals) * 1.55)
     ax1.set_ylabel("화면 수")
     ax1.set_title("판독 결과(전체 곡선법 기준)")
-    ax1.legend(fontsize=8, loc="upper left")
+    ax1.legend(fontsize=8, loc="upper center")
 
     cut = by_condition(rows, "truncated")
     for k, method in enumerate(("632", "fit", "loglin", "free")):
         ratio = [r[f"tau_{method}_ms"] / r["tau_true_ms"] for r in cut]
         ax2.plot(np.full(len(ratio), k) + np.linspace(-0.15, 0.15, len(ratio)), ratio, "o", color=COLORS[method], ms=5)
-        ax2.text(k, max(ratio) + 0.05, f"평균 {np.mean(ratio):.3f}", ha="center", fontsize=8.5)
+        ax2.text(k, min(ratio) - 0.05, f"평균 {np.mean(ratio):.3f}", ha="center", va="top", fontsize=8.5)
     ax2.axhline(1.0, color="0.3", lw=1, label="정답 (추정 τ / 정답 τ = 1)")
     ax2.axhline(0.510, color=COLORS["632"], lw=1, ls="--", label="손계산 0.510τ (63.2%법, 끝값을 최종 전압으로 오인)")
     ax2.set_xticks(range(4), [LABELS[m] for m in ("632", "fit", "loglin", "free")], fontsize=8)
@@ -169,8 +175,11 @@ def plot_settle_dev(rows: list[dict], threshold: float, path: Path) -> None:
     _save(fig, path)
 
 
-def plot_generator_error(path: Path) -> None:
-    """3강 수치적분 확장: 같은 RC 방정식을 오일러 합과 RK4로 풀었을 때 dt별 최대 오차."""
+def plot_generator_error(path: Path, largest_used_ratio: float) -> None:
+    """3강 수치적분 확장: 같은 RC 방정식을 오일러 합과 RK4로 풀었을 때 dt별 최대 오차.
+
+    largest_used_ratio: 합성 자료를 만들 때 실제로 쓴 가장 큰 dt/τ(정답 파일에서 읽은 값).
+    """
     use_korean_font()
     tau = 1e-3
     ratios = np.array([1 / 5, 1 / 10, 1 / 20, 1 / 50, 1 / 100, 1 / 200, 1 / 500])
@@ -184,7 +193,8 @@ def plot_generator_error(path: Path) -> None:
         ax.loglog(ratios, err, "o-", color=color, label=name)
     _plain_log_ticks(ax.yaxis, "{:.0e}")
     _plain_log_ticks(ax.xaxis, "{:g}")
-    ax.axvline(1 / 200, color="0.5", ls=":", label="합성 자료에 쓴 간격(약 τ/200 이하)")
+    ax.axvline(largest_used_ratio, color="0.5", ls=":",
+               label=f"합성 자료에 쓴 가장 큰 간격(τ/{1 / largest_used_ratio:.0f})")
     ax.set_xlabel("적분 간격 dt / τ")
     ax.set_ylabel("해석해 대비 최대 오차 (전압 변화폭 = 1)")
     ax.set_title("정답 파형 생성기 검증: dt를 줄일 때 오차 감소")
@@ -205,6 +215,7 @@ def plot_method_summary(table: list[dict], path: Path) -> None:
         for bar, value in zip(bars, means):
             ax.text(bar.get_x() + bar.get_width() / 2, value * 1.15, f"{value:.2g}", ha="center", fontsize=7)
     ax.set_yscale("log")
+    ax.set_ylim(top=max(row[m][0] for row in table for m in methods) * 3)
     _plain_log_ticks(ax.yaxis)
     ax.set_xticks(x, [f"{row['조건']}\n(N = {row['N']})" for row in table])
     ax.set_ylabel("평균 |τ 오차| (%)")

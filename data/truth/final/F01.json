@@ -1,0 +1,46 @@
+{
+ "case_id": "F01",
+ "r_ohm": 47000.0,
+ "c_farad": 2.2000000000000003e-09,
+ "v_start": 2.6,
+ "v_final": -1.53,
+ "step_div": 1.0,
+ "time_per_div": 0.0001,
+ "volt_per_div": 1.0,
+ "volt_at_bottom": -3.5,
+ "px_per_div": 50,
+ "trace_name": "yellow",
+ "tau_s": 0.0001034,
+ "trace_rgb": [
+  240,
+  220,
+  60
+ ],
+ "set": "final",
+ "px_per_tau": 51.7,
+ "swing_px": 206.5,
+ "post_window_tau": 8.704061895551257,
+ "rk4_step_s": 5e-07,
+ "rk4_max_abs_error_vs_analytic_V": 6.950150524542842e-12,
+ "jitter_px": 1.0,
+ "jitter_seeds": {
+  "jitter1": [
+   2002,
+   0,
+   1
+  ],
+  "jitter2": [
+   2002,
+   0,
+   2
+  ],
+  "jitter3": [
+   2002,
+   0,
+   3
+  ]
+ },
+ "timescale_error": 1.05,
+ "truncated_kept_tau": 1.0058027079303675,
+ "waveform_csv": "F01_waveform.csv"
+}

@@ -1,0 +1,46 @@
+{
+ "case_id": "F05",
+ "r_ohm": 330000.0,
+ "c_farad": 1.5000000000000002e-09,
+ "v_start": 1.08,
+ "v_final": 6.35,
+ "step_div": 1.48,
+ "time_per_div": 0.0005,
+ "volt_per_div": 1.0,
+ "volt_at_bottom": -0.3,
+ "px_per_div": 50,
+ "trace_name": "magenta",
+ "tau_s": 0.0004950000000000001,
+ "trace_rgb": [
+  235,
+  90,
+  220
+ ],
+ "set": "final",
+ "px_per_tau": 49.500000000000014,
+ "swing_px": 263.5,
+ "post_window_tau": 8.606060606060604,
+ "rk4_step_s": 2.5e-06,
+ "rk4_max_abs_error_vs_analytic_V": 1.0554224161296588e-11,
+ "jitter_px": 1.0,
+ "jitter_seeds": {
+  "jitter1": [
+   2002,
+   4,
+   1
+  ],
+  "jitter2": [
+   2002,
+   4,
+   2
+  ],
+  "jitter3": [
+   2002,
+   4,
+   3
+  ]
+ },
+ "timescale_error": 1.05,
+ "truncated_kept_tau": 1.01010101010101,
+ "waveform_csv": "F05_waveform.csv"
+}

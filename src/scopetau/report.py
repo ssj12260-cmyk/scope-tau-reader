@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import textwrap
 from pathlib import Path
 
 import matplotlib
@@ -81,17 +82,45 @@ def _to_px(result: AnalysisResult, t, v) -> np.ndarray:
     return apply_homography(calib.div_to_px, div)
 
 
+FIG_WIDTH_IN, MAX_IMAGE_HEIGHT_IN = 9.0, 6.0
+TEXT_WRAP_CHARS = 105
+
+
+def _wrap(line: str, width: int = TEXT_WRAP_CHARS) -> str:
+    """' | '로 나뉜 항목이 중간에서 끊기지 않도록 항목 단위로 줄을 채운다."""
+    rows, current = [], ""
+    for part in line.split(" | "):
+        candidate = part if not current else f"{current} | {part}"
+        if current and len(candidate) > width:
+            rows.append(current)
+            current = part
+        else:
+            current = candidate
+    rows.append(current)
+    return "\n".join(textwrap.fill(row, width) for row in rows)
+
+
 def draw_overlay(image: np.ndarray, result: AnalysisResult, path: Path, title: str = "") -> None:
     """원본 사진 위에 추적선(빨강), 시작점·63.2% 교차점(노랑), 맞춘 곡선(흰 점선)을 겹쳐 그린다."""
     use_korean_font()
     height, width = image.shape[:2]
-    fig_w = 9.0
-    fig, ax = plt.subplots(figsize=(fig_w, fig_w * height / width + 0.9 + 0.28 * len(result.segments)))
+    lines = [segment_line(seg) for seg in result.segments]
+    calib = result.calibration
+    lines.append(f"입력 감도 {calib.time_per_div * 1e3:g} ms/div, {calib.volt_per_div:g} V/div · "
+                 "빨강: 추적선, 흰 점선: 전체 곡선 최소제곱, ○ 시작점, × 63.2% 교차점")
+    text = "\n".join(_wrap(line) for line in lines)
+    text_h = 0.25 + 0.19 * text.count("\n")
+    title_h = 0.35 if title else 0.05
+    image_h = min(FIG_WIDTH_IN * height / width, MAX_IMAGE_HEIGHT_IN)
+    fig_h = image_h + text_h + title_h + 0.1
+    fig = plt.figure(figsize=(FIG_WIDTH_IN, fig_h))
+    ax = fig.add_axes([0.01, (text_h + 0.05) / fig_h, 0.98, image_h / fig_h])
     ax.imshow(image)
-    trace, calib = result.trace, result.calibration
-    found = trace.valid
-    pts = apply_homography(calib.div_to_px, np.column_stack([trace.gx[found], trace.gy[found]]))
-    ax.plot(pts[:, 0] - 0.5, pts[:, 1] - 0.5, ".", ms=1.6, color=TRACE_LINE_COLOR, label="추적선")
+    trace = result.trace
+    line_gy = np.where(trace.valid, trace.gy, np.nan)  # 못 찾은 열에서는 선을 끊는다
+    pts = apply_homography(calib.div_to_px, np.column_stack([trace.gx, np.nan_to_num(line_gy)]))
+    pts[~trace.valid] = np.nan
+    ax.plot(pts[:, 0] - 0.5, pts[:, 1] - 0.5, "-", lw=1.0, color=TRACE_LINE_COLOR, label="추적선")
     for seg in result.segments:
         if seg.samples_t is None or len(seg.samples_t) == 0:
             continue
@@ -109,13 +138,8 @@ def draw_overlay(image: np.ndarray, result: AnalysisResult, path: Path, title: s
     ax.set_xlim(0, width)
     ax.set_ylim(height, 0)
     ax.axis("off")
-    lines = [segment_line(seg) for seg in result.segments]
-    note = (f"입력 감도 {calib.time_per_div * 1e3:g} ms/div, {calib.volt_per_div:g} V/div · "
-            f"흰 점선: 전체 곡선 최소제곱, ○ 시작점, × 63.2% 교차점")
-    fig.text(0.01, 0.01, "\n".join(lines + [note]), fontsize=8.5, va="bottom", ha="left", family="Malgun Gothic")
+    fig.text(0.01, 0.05 / fig_h, text, fontsize=8.5, va="bottom", ha="left")
     if title:
-        ax.set_title(title, fontsize=11)
-    fig.subplots_adjust(left=0.01, right=0.99, top=0.95 if title else 0.99,
-                        bottom=(0.9 + 0.28 * len(result.segments)) / fig.get_figheight())
+        fig.text(0.5, 1 - 0.28 / fig_h, title, fontsize=11, ha="center")
     fig.savefig(path, dpi=110)
     plt.close(fig)
