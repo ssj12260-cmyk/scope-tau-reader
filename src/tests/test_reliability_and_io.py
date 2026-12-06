@@ -1,3 +1,4 @@
+"""판독 보류 규칙, BMP 입출력, 한 장 분석 전체 흐름 시험."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,20 +31,22 @@ class SettleRuleTest(unittest.TestCase):
         self.assertTrue(any("미정착" in r for r in reasons))
 
     def test_small_change_and_gaps_are_reported(self):
-        settle = self.check(6.0)
-        reasons = hold_reasons(DEFAULT_RULES, valid_ratio=0.5, baseline_samples=0, settle=settle,
-                               change_div=0.2, crossing_found=True, crossing_gap=5)
+        reasons = hold_reasons(DEFAULT_RULES, valid_ratio=0.5, baseline_samples=0,
+                               settle=self.check(6.0), change_div=0.2, crossing_found=True,
+                               crossing_gap=5)
         self.assertEqual(len(reasons), 4)
 
 
 class BmpTest(unittest.TestCase):
     def test_roundtrip_with_row_padding(self):
-        rgb = np.random.default_rng(0).integers(0, 256, size=(7, 5, 3), dtype=np.uint8)  # 5×3 = 15바이트 → 16
+        """너비 5픽셀 × 3바이트 = 15바이트 → 한 행을 16바이트로 채워 저장해야 한다."""
+        rgb = np.random.default_rng(0).integers(0, 256, size=(7, 5, 3), dtype=np.uint8)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.bmp"
             write_bmp24(path, rgb)
             self.assertEqual(path.stat().st_size, 54 + 16 * 7)
             np.testing.assert_array_equal(read_bmp24(path), rgb)
+            # 다른 프로그램(Pillow)도 같은 픽셀로 읽는지 확인
             np.testing.assert_array_equal(np.asarray(Image.open(path).convert("RGB")), rgb)
 
 
@@ -53,7 +56,8 @@ class PipelineTest(unittest.TestCase):
         image = synth.render_screen(spec, synth.truth_waveform(spec))
         config = AnalysisConfig.from_dict({
             "image": "unused.png",
-            "grid": {"divisions": [10, 8], "control_points": synth.grid_control_points(spec, image.width)},
+            "grid": {"divisions": [10, 8],
+                     "control_points": synth.grid_control_points(spec, image.width)},
             "scale": {"time_per_div": spec.time_per_div, "volt_per_div": spec.volt_per_div,
                       "time_at_left": 0.0, "volt_at_bottom": spec.volt_at_bottom},
             "trace": {"color": list(spec.trace_rgb)},

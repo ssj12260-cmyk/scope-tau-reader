@@ -9,7 +9,7 @@ from pathlib import Path
 
 import matplotlib
 
-matplotlib.use("Agg")
+matplotlib.use("Agg")  # 창을 띄우지 않고 파일로만 저장한다
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -17,9 +17,16 @@ from .analysis import AnalysisResult, SegmentResult  # noqa: E402
 from .calibrate import apply_homography  # noqa: E402
 from .estimate import E_FOLD_FRACTION, exp_response  # noqa: E402
 
-TRACE_LINE_COLOR = "#ff3b30"
-FIT_LINE_COLOR = "#ffffff"
-MARK_COLOR = "#ffd60a"
+TRACE_LINE_COLOR = "#ff3b30"   # 추적선(빨강)
+FIT_LINE_COLOR = "#ffffff"     # 맞춘 곡선(흰 점선)
+MARK_COLOR = "#ffd60a"         # 시작점·교차점 표시(노랑)
+
+FIG_WIDTH_IN = 9.0             # 오버레이 그림 너비(인치)
+MAX_IMAGE_HEIGHT_IN = 6.0      # 세로로 긴 사진도 이 높이를 넘지 않게 줄인다
+TEXT_WRAP_CHARS = 105          # 그림 아래 설명 한 줄의 최대 글자 수
+TEXT_LINE_HEIGHT_IN = 0.19
+FIT_CURVE_POINTS = 200
+OVERLAY_DPI = 110
 
 
 def use_korean_font() -> None:
@@ -30,6 +37,7 @@ def use_korean_font() -> None:
 
 
 def ms(seconds: float) -> str:
+    """초를 'x.xxx ms' 문자열로. 값이 없으면 '—'."""
     return "—" if not math.isfinite(seconds) else f"{seconds * 1e3:.4g} ms"
 
 
@@ -37,19 +45,30 @@ def segment_line(seg: SegmentResult) -> str:
     """콘솔 한 줄 요약. 보류한 구간의 값은 '진단값'으로만 표시한다."""
     values = f"τ(63.2%) = {ms(seg.tau_632)}, τ(전체 곡선) = {ms(seg.tau_fit)}"
     if seg.is_read:
-        return f"[{seg.label}] 판독 | {values} | 유효 열 {seg.valid_ratio:.0%}, 끝부분 차이 {seg.settle_rel_diff:.1%}"
+        return (f"[{seg.label}] 판독 | {values} | 유효 열 {seg.valid_ratio:.0%}, "
+                f"끝부분 차이 {seg.settle_rel_diff:.1%}")
     return f"[{seg.label}] 판독 보류: {' / '.join(seg.reasons)} | (진단값) {values}"
 
 
+# =====================================================================================
+# 1. 파일 저장
+# =====================================================================================
+def _optional(value: float, fmt: str) -> str:
+    return "" if not math.isfinite(value) else format(value, fmt)
+
+
 def write_trace_csv(result: AnalysisResult, path: Path) -> None:
+    """열마다 시간·전압과 파형을 찾았는지 여부를 저장한다(엑셀에서 열리도록 BOM 포함 UTF-8)."""
     calib, trace = result.calibration, result.trace
     with path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow(["column", "gx_div", "time_s", "gy_div", "voltage_V", "found", "in_view"])
-        for col, (gx, gy, found, view) in enumerate(zip(trace.gx, trace.gy, trace.valid, trace.in_view)):
+        for col in range(len(trace.gx)):
+            gx, gy = trace.gx[col], trace.gy[col]
+            volt = float(calib.volt_of(gy)) if math.isfinite(gy) else math.nan
             writer.writerow([col, f"{gx:.5f}", f"{float(calib.time_of(gx)):.9g}",
-                             "" if not math.isfinite(gy) else f"{gy:.5f}",
-                             "" if not math.isfinite(gy) else f"{float(calib.volt_of(gy)):.6g}", int(found), int(view)])
+                             _optional(gy, ".5f"), _optional(volt, ".6g"),
+                             int(trace.valid[col]), int(trace.in_view[col])])
 
 
 def result_dict(result: AnalysisResult) -> dict:
@@ -66,6 +85,7 @@ def result_dict(result: AnalysisResult) -> dict:
 
 
 def write_result_json(result: AnalysisResult, path: Path) -> None:
+    """결과 요약을 JSON으로 저장한다. nan·inf는 JSON에 없으므로 null로 바꾼다."""
     def clean(value):
         if isinstance(value, float) and not math.isfinite(value):
             return None
@@ -76,14 +96,14 @@ def write_result_json(result: AnalysisResult, path: Path) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+# =====================================================================================
+# 2. 오버레이 그림: 원본 사진 위에 추적선, 맞춘 곡선, 시작점·63.2% 교차점
+# =====================================================================================
 def _to_px(result: AnalysisResult, t, v) -> np.ndarray:
+    """시간·전압 → 원본 사진의 픽셀 좌표."""
     calib = result.calibration
     div = np.column_stack([calib.div_of_time(t), calib.div_of_volt(v)])
     return apply_homography(calib.div_to_px, div)
-
-
-FIG_WIDTH_IN, MAX_IMAGE_HEIGHT_IN = 9.0, 6.0
-TEXT_WRAP_CHARS = 105
 
 
 def _wrap(line: str, width: int = TEXT_WRAP_CHARS) -> str:
@@ -100,46 +120,64 @@ def _wrap(line: str, width: int = TEXT_WRAP_CHARS) -> str:
     return "\n".join(textwrap.fill(row, width) for row in rows)
 
 
-def draw_overlay(image: np.ndarray, result: AnalysisResult, path: Path, title: str = "") -> None:
-    """원본 사진 위에 추적선(빨강), 시작점·63.2% 교차점(노랑), 맞춘 곡선(흰 점선)을 겹쳐 그린다."""
-    use_korean_font()
-    height, width = image.shape[:2]
-    lines = [segment_line(seg) for seg in result.segments]
+def _overlay_text(result: AnalysisResult) -> str:
     calib = result.calibration
+    lines = [segment_line(seg) for seg in result.segments]
     lines.append(f"입력 감도 {calib.time_per_div * 1e3:g} ms/div, {calib.volt_per_div:g} V/div · "
                  "빨강: 추적선, 흰 점선: 전체 곡선 최소제곱, ○ 시작점, × 63.2% 교차점")
-    text = "\n".join(_wrap(line) for line in lines)
-    text_h = 0.25 + 0.19 * text.count("\n")
+    return "\n".join(_wrap(line) for line in lines)
+
+
+def _draw_trace(ax, result: AnalysisResult) -> None:
+    """추적선을 원본 좌표로 되돌려 그린다. 파형을 못 찾은 열에서는 선을 끊는다."""
+    trace = result.trace
+    gy = np.where(trace.valid, trace.gy, 0.0)
+    pts = apply_homography(result.calibration.div_to_px, np.column_stack([trace.gx, gy]))
+    pts[~trace.valid] = np.nan  # nan인 점에서 matplotlib 선이 끊어진다
+    ax.plot(pts[:, 0] - 0.5, pts[:, 1] - 0.5, "-", lw=1.0, color=TRACE_LINE_COLOR)
+
+
+def _draw_segment_marks(ax, result: AnalysisResult, seg: SegmentResult) -> None:
+    """구간 하나의 맞춘 곡선(흰 점선), 시작점(○), 63.2% 교차점(×), 구간 이름."""
+    if seg.samples_t is None or len(seg.samples_t) == 0:
+        return
+    t_model = np.linspace(seg.t_start, seg.samples_t[-1], FIT_CURVE_POINTS)
+    v_model = exp_response(t_model, seg.t_start, seg.v_start, seg.v_final, seg.tau_fit)
+    model = _to_px(result, t_model, v_model)
+    ax.plot(model[:, 0] - 0.5, model[:, 1] - 0.5, "--", lw=1.2, color=FIT_LINE_COLOR)
+
+    start = _to_px(result, [seg.t_start], [seg.v_start])[0]
+    ax.plot(start[0] - 0.5, start[1] - 0.5, "o", ms=6, mfc="none", mec=MARK_COLOR, mew=1.5)
+    if math.isfinite(seg.crossing_time):
+        target = seg.v_start + E_FOLD_FRACTION * (seg.v_final - seg.v_start)
+        cross = _to_px(result, [seg.crossing_time], [target])[0]
+        ax.plot(cross[0] - 0.5, cross[1] - 0.5, "x", ms=8, mew=2, color=MARK_COLOR)
+    ax.annotate(seg.label, (start[0], start[1]), xytext=(6, -10), textcoords="offset points",
+                color=MARK_COLOR, fontsize=9, fontweight="bold")
+
+
+def draw_overlay(image: np.ndarray, result: AnalysisResult, path: Path, title: str = "") -> None:
+    """원본 사진 위에 분석 결과를 겹친 그림을 저장한다. 아래에는 구간별 요약을 적는다."""
+    use_korean_font()
+    height, width = image.shape[:2]
+    text = _overlay_text(result)
+    text_h = 0.25 + TEXT_LINE_HEIGHT_IN * text.count("\n")
     title_h = 0.35 if title else 0.05
     image_h = min(FIG_WIDTH_IN * height / width, MAX_IMAGE_HEIGHT_IN)
     fig_h = image_h + text_h + title_h + 0.1
+
     fig = plt.figure(figsize=(FIG_WIDTH_IN, fig_h))
     ax = fig.add_axes([0.01, (text_h + 0.05) / fig_h, 0.98, image_h / fig_h])
     ax.imshow(image)
-    trace = result.trace
-    line_gy = np.where(trace.valid, trace.gy, np.nan)  # 못 찾은 열에서는 선을 끊는다
-    pts = apply_homography(calib.div_to_px, np.column_stack([trace.gx, np.nan_to_num(line_gy)]))
-    pts[~trace.valid] = np.nan
-    ax.plot(pts[:, 0] - 0.5, pts[:, 1] - 0.5, "-", lw=1.0, color=TRACE_LINE_COLOR, label="추적선")
+    _draw_trace(ax, result)
     for seg in result.segments:
-        if seg.samples_t is None or len(seg.samples_t) == 0:
-            continue
-        t_model = np.linspace(seg.t_start, seg.samples_t[-1], 200)
-        model = _to_px(result, t_model, exp_response(t_model, seg.t_start, seg.v_start, seg.v_final, seg.tau_fit))
-        ax.plot(model[:, 0] - 0.5, model[:, 1] - 0.5, "--", lw=1.2, color=FIT_LINE_COLOR)
-        start = _to_px(result, [seg.t_start], [seg.v_start])[0]
-        ax.plot(start[0] - 0.5, start[1] - 0.5, "o", ms=6, mfc="none", mec=MARK_COLOR, mew=1.5)
-        if math.isfinite(seg.crossing_time):
-            target = seg.v_start + E_FOLD_FRACTION * (seg.v_final - seg.v_start)
-            cross = _to_px(result, [seg.crossing_time], [target])[0]
-            ax.plot(cross[0] - 0.5, cross[1] - 0.5, "x", ms=8, mew=2, color=MARK_COLOR)
-        ax.annotate(seg.label, (start[0], start[1]), xytext=(6, -10), textcoords="offset points",
-                    color=MARK_COLOR, fontsize=9, fontweight="bold")
+        _draw_segment_marks(ax, result, seg)
     ax.set_xlim(0, width)
     ax.set_ylim(height, 0)
     ax.axis("off")
+
     fig.text(0.01, 0.05 / fig_h, text, fontsize=8.5, va="bottom", ha="left")
     if title:
         fig.text(0.5, 1 - 0.28 / fig_h, title, fontsize=11, ha="center")
-    fig.savefig(path, dpi=110)
+    fig.savefig(path, dpi=OVERLAY_DPI)
     plt.close(fig)

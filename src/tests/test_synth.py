@@ -1,3 +1,4 @@
+"""정답 파형 생성기와 합성 화면 시험."""
 import unittest
 
 import numpy as np
@@ -25,8 +26,9 @@ class Rk4GeneratorTest(unittest.TestCase):
         spec = synth.make_screen_specs("U", 1, seed=3)[0]
         truth = synth.truth_waveform(spec)
         t_step = spec.step_div * spec.time_per_div
+        swing = abs(spec.v_final - spec.v_start)
         self.assertTrue(np.all(truth.v[truth.t < t_step] == spec.v_start))
-        self.assertAlmostEqual(truth.v[-1], spec.v_final, delta=0.01 * abs(spec.v_final - spec.v_start))
+        self.assertAlmostEqual(truth.v[-1], spec.v_final, delta=0.01 * swing)
         self.assertLess(truth.max_abs_error_vs_analytic, 1e-9)
 
 
