@@ -1,0 +1,33 @@
+{
+  "source": "2024학년도 2학기 전자회로실험 '실험 6 클램퍼 회로' 결과보고서의 오실로스코프 사진(타 수강생 제공). 원본 보고서는 포함하지 않고 사진에서 화면 부분만 잘라 사용했다.",
+  "circuit": "입력 → 직렬 C → 출력. 출력과 접지 사이에 다이오드와 저항 R을 병렬로 연결한 클램퍼. 다이오드가 꺼진 동안 출력은 0 V를 향해 지수적으로 변하고, 방전 경로의 저항은 R + Rs(Rs: 함수발생기 출력 저항)이므로 τ = (R + Rs)·C 이다.",
+  "input": {"waveform": "사각파", "peak_to_peak_v": 8.0, "frequency_hz": 1000},
+  "capacitor": {
+    "nominal_f": 1e-6,
+    "tolerance": 0.10,
+    "note": "실제 정전용량은 측정하지 않았다. 필름 커패시터 수준의 ±10%를 가정했고, 전해 커패시터라면 ±20%까지 넓혀야 한다."
+  },
+  "source_resistance_ohm": [0, 50],
+  "theory_final_v": 0.0,
+  "scope": "Keysight DSOX1102A, 200 µs/div, 2 V/div, 화면 가운데 = 0 s (사진의 화면 표시)",
+  "photos": {
+    "clamper_R100": {
+      "r_ohm": 98.120,
+      "cursor_y1_v": 0.7615,
+      "cursor_y2_v": -5.575,
+      "cursor_delta_y_v": -6.3365
+    },
+    "clamper_R1k": {
+      "r_ohm": 986.64,
+      "cursor_y1_v": 0.700,
+      "cursor_y2_v": -7.275,
+      "cursor_delta_y_v": -7.975
+    },
+    "clamper_R100k": {
+      "r_ohm": 99740.0,
+      "cursor_y1_v": 0.550,
+      "cursor_y2_v": -7.575,
+      "cursor_delta_y_v": -8.125
+    }
+  }
+}

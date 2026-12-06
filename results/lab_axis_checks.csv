@@ -1,0 +1,4 @@
+﻿photo,homography_rms_px,periods_ms,expected_period_ms,worst_period_error_pct,y1_photo_v,y1_readout_v,y2_photo_v,y2_readout_v,delta_y_photo_v,delta_y_readout_v,delta_y_error_pct
+clamper_R100,1.12,0.9960,1.0000,0.40,0.796,0.7615,-5.589,-5.5750,-6.385,-6.3365,-0.76
+clamper_R1k,0.96,0.9941,1.0000,0.59,0.689,0.7000,-7.301,-7.2750,-7.990,-7.9750,-0.18
+clamper_R100k,2.49,1.0014,1.0000,0.14,0.397,0.5500,-7.731,-7.5750,-8.128,-8.1250,-0.04
