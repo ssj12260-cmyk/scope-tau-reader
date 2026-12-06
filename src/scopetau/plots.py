@@ -8,6 +8,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from . import synth  # noqa: E402
 from .evaluate import (JITTER_CONDITIONS, TIMESCALE_EXPECTED_PCT, TOLERANCE_PCT, by_condition,  # noqa: E402
@@ -18,6 +19,11 @@ COLORS = {"632": "#e8590c", "fit": "#1c7ed6", "loglin": "#2f9e44", "free": "#704
 LABELS = {"632": "63.2% 판독법", "fit": "전체 곡선 최소제곱", "loglin": "로그 직선 최소제곱",
           "free": "확장: Vf 동시 추정"}
 BAND_COLOR = "#e9ecef"
+
+
+def _plain_log_ticks(axis, fmt: str = "{:g}") -> None:
+    """로그 축 눈금을 수식 글꼴 대신 일반 숫자(0.01, 1e-12 등)로 표시한다."""
+    axis.set_major_formatter(FuncFormatter(lambda value, _pos: fmt.format(value)))
 
 
 def _save(fig, path: Path) -> None:
@@ -153,9 +159,12 @@ def plot_settle_dev(rows: list[dict], threshold: float, path: Path) -> None:
     ax.axhline(threshold * 100, color="0.2", ls="--", lw=1.2, label=f"고정한 보류 임계값 {threshold:.0%}")
     ax.set_yscale("log")
     ax.set_ylim(1e-3, 100)
+    _plain_log_ticks(ax.yaxis)
     ax.set_xticks(range(len(groups)), [g[0] for g in groups])
     ax.set_ylabel("끝부분 두 구간 중앙값 차이 / 전압 변화폭 (%)")
     ax.set_title("개발용 자료 6개: 최종 전압 정착 지표와 임계값 선택")
+    ax.text(0.99, 0.02, "※ 차이가 0인 화면은 아래 경계(0.001%)에 표시", transform=ax.transAxes, ha="right",
+            fontsize=7.5, color="0.35")
     ax.legend(fontsize=8, loc="upper left")
     _save(fig, path)
 
@@ -173,6 +182,8 @@ def plot_generator_error(path: Path) -> None:
     fig, ax = plt.subplots(figsize=(6.2, 4.2))
     for (name, err), color in zip(errors.items(), ("#e8590c", "#1c7ed6")):
         ax.loglog(ratios, err, "o-", color=color, label=name)
+    _plain_log_ticks(ax.yaxis, "{:.0e}")
+    _plain_log_ticks(ax.xaxis, "{:g}")
     ax.axvline(1 / 200, color="0.5", ls=":", label="합성 자료에 쓴 간격(약 τ/200 이하)")
     ax.set_xlabel("적분 간격 dt / τ")
     ax.set_ylabel("해석해 대비 최대 오차 (전압 변화폭 = 1)")
@@ -194,6 +205,7 @@ def plot_method_summary(table: list[dict], path: Path) -> None:
         for bar, value in zip(bars, means):
             ax.text(bar.get_x() + bar.get_width() / 2, value * 1.15, f"{value:.2g}", ha="center", fontsize=7)
     ax.set_yscale("log")
+    _plain_log_ticks(ax.yaxis)
     ax.set_xticks(x, [f"{row['조건']}\n(N = {row['N']})" for row in table])
     ax.set_ylabel("평균 |τ 오차| (%)")
     ax.set_title("조건별 방법 비교(잘림 조건은 보류된 진단값)")

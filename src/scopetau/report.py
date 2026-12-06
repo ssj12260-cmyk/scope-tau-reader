@@ -25,6 +25,7 @@ def use_korean_font() -> None:
     """그래프의 한글이 깨지지 않도록 맑은 고딕을 쓴다(없으면 기본 글꼴)."""
     plt.rcParams["font.family"] = ["Malgun Gothic", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
+    plt.rcParams["mathtext.fontset"] = "dejavusans"  # 로그 축 눈금(10⁻³)의 빼기 기호
 
 
 def ms(seconds: float) -> str:
