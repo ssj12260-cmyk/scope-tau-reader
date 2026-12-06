@@ -24,7 +24,7 @@ BAND_COLOR = "#e9ecef"   # 허용오차·기대 범위를 칠하는 회색 띠
 FIGURE_DPI = 150
 
 
-def _plain_log_ticks(axis, fmt: str = "{:g}") -> None:
+def plain_log_ticks(axis, fmt: str = "{:g}") -> None:
     """로그 축 눈금을 수식 글꼴 대신 일반 숫자(0.01, 1e-12 등)로 표시한다."""
     axis.set_major_formatter(FuncFormatter(lambda value, _pos: fmt.format(value)))
 
@@ -208,7 +208,7 @@ def plot_settle_dev(rows: list[dict], threshold: float, path: Path) -> None:
     ax.axhline(threshold * 100, color="0.2", ls="--", lw=1.2, label=f"고정한 보류 임계값 {threshold:.0%}")
     ax.set_yscale("log")
     ax.set_ylim(floor_pct, 100)
-    _plain_log_ticks(ax.yaxis)
+    plain_log_ticks(ax.yaxis)
     ax.set_xticks(range(len(groups)), [name for name, _ in groups])
     ax.set_ylabel("끝부분 두 구간 중앙값 차이 / 전압 변화폭 (%)")
     ax.set_title("개발용 자료 6개: 최종 전압 정착 지표와 임계값 선택")
@@ -240,8 +240,8 @@ def plot_generator_error(path: Path, largest_used_ratio: float) -> None:
     fig, ax = plt.subplots(figsize=(6.2, 4.2))
     for (name, err), color in zip(errors.items(), ("#e8590c", "#1c7ed6")):
         ax.loglog(ratios, err, "o-", color=color, label=name)
-    _plain_log_ticks(ax.yaxis, "{:.0e}")
-    _plain_log_ticks(ax.xaxis, "{:g}")
+    plain_log_ticks(ax.yaxis, "{:.0e}")
+    plain_log_ticks(ax.xaxis, "{:g}")
     ax.axvline(largest_used_ratio, color="0.5", ls=":",
                label=f"합성 자료에 쓴 가장 큰 간격(τ/{1 / largest_used_ratio:.0f})")
     ax.set_xlabel("적분 간격 dt / τ")
@@ -267,7 +267,7 @@ def plot_method_summary(table: list[dict], path: Path) -> None:
                     fontsize=7)
     ax.set_yscale("log")
     ax.set_ylim(top=max(row[m][0] for row in table for m in METHOD_KEYS) * 3)
-    _plain_log_ticks(ax.yaxis)
+    plain_log_ticks(ax.yaxis)
     ax.set_xticks(x, [f"{row['조건']}\n(N = {row['N']})" for row in table])
     ax.set_ylabel("평균 |τ 오차| (%)")
     ax.set_title("조건별 방법 비교(잘림 조건은 보류된 진단값)")

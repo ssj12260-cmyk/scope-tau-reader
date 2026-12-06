@@ -1,8 +1,13 @@
 """파형 추적(2강 픽셀 처리): 펴진 화면에서 파형 색에 가까운 픽셀을 골라 열마다 높이를 읽는다.
 
-색 비교는 밝기에 덜 민감하도록 색도(chromaticity) 공간 r = R/(R+G+B), g, b 에서 한다.
-사진에서는 같은 선도 가운데는 밝고 가장자리는 어둡기 때문이다.
-너무 어두운 픽셀은 색도가 불안정하므로 최소 밝기 조건을 함께 둔다.
+파형 픽셀을 고르는 방법은 두 가지다.
+- "chroma"(기본): 색도(chromaticity) r = R/(R+G+B), g, b 공간에서 지정 색과의 거리로 고른다.
+  밝기에 덜 민감하므로 화면 캡처처럼 색이 살아 있는 사진에 맞다.
+- "dominant": 지정 색에서 가장 큰 채널(예: 초록)이 픽셀에서도 가장 크면(같아도 됨) 고른다.
+  휴대폰 사진에서는 선 가운데가 과노출로 거의 흰색이 되어 색도가 회색에 가까워지는데,
+  그래도 초록 채널이 조금이라도 가장 크다는 점은 남는다. 노란 트리거 선(빨강 ≥ 초록),
+  주황 커서(빨강이 가장 큼), 푸른 격자선(파랑이 가장 큼)은 이 조건에서 빠진다.
+두 방법 모두 너무 어두운 픽셀은 배경으로 본다.
 """
 from __future__ import annotations
 
@@ -20,9 +25,10 @@ class TraceColor:
     """추적할 파형 색과 허용 범위."""
 
     rgb: tuple[int, int, int]
-    max_chroma_distance: float = 0.06  # 색도 거리가 이 값 이하인 픽셀만 파형으로 본다
+    max_chroma_distance: float = 0.06  # chroma 방식: 색도 거리가 이 값 이하인 픽셀만 파형으로 본다
     min_brightness: float = 60.0       # R, G, B 중 최댓값이 이보다 어두우면 배경으로 본다
     min_run_px: int = 1                # 한 열에서 이보다 짧게 이어진 색 구간은 무시한다
+    mode: str = "chroma"               # "chroma" 또는 "dominant"
 
 
 def chromaticity(rgb: np.ndarray) -> np.ndarray:
@@ -31,11 +37,22 @@ def chromaticity(rgb: np.ndarray) -> np.ndarray:
     return rgb / np.maximum(total, 1e-9)
 
 
+def dominant_channel_mask(rgb: np.ndarray, target_rgb) -> np.ndarray:
+    """지정 색에서 가장 큰 채널이 픽셀에서도 가장 큰(같아도 됨) 픽셀이면 True."""
+    channel = int(np.argmax(target_rgb))
+    main = rgb[..., channel]
+    return np.all(rgb <= main[..., None], axis=-1)
+
+
 def trace_mask(rgb: np.ndarray, color: TraceColor) -> np.ndarray:
     """파형 색으로 보이는 픽셀이면 True인 2차원 배열."""
+    bright = rgb.max(axis=-1) >= color.min_brightness
+    if color.mode == "dominant":
+        return bright & dominant_channel_mask(rgb, color.rgb)
+    if color.mode != "chroma":
+        raise ValueError(f"알 수 없는 파형 색 방식: {color.mode}")
     target = chromaticity(np.asarray(color.rgb, dtype=float))
     distance = np.linalg.norm(chromaticity(rgb) - target, axis=-1)
-    bright = rgb.max(axis=-1) >= color.min_brightness
     return bright & (distance <= color.max_chroma_distance)
 
 
@@ -60,7 +77,6 @@ class Trace:
 
     gx: np.ndarray             # 열의 가로 위치(칸)
     gy: np.ndarray             # 파형 중심의 세로 위치(칸)
-    run_length_px: np.ndarray  # 그 열에서 찾은 색 구간의 길이(세로선이 지나는 열은 길다)
     in_view: np.ndarray        # 원본 사진 안에 있는 열
     px_per_div: int
 
@@ -76,13 +92,10 @@ def extract_trace(screen: RectifiedScreen, color: TraceColor) -> Trace:
     mask = trace_mask(screen.rgb, color) & screen.inside
     n_cols = mask.shape[1]
     gy = np.full(n_cols, np.nan)
-    run_length = np.zeros(n_cols, dtype=int)
 
     for col in np.flatnonzero(in_view):
         start, length = longest_run(mask[:, col])
         if length >= color.min_run_px:
             center_row = start + (length - 1) / 2.0
             gy[col] = screen.gy_of_row(center_row)
-            run_length[col] = length
-    return Trace(gx=screen.gx, gy=gy, run_length_px=run_length, in_view=in_view,
-                 px_per_div=screen.px_per_div)
+    return Trace(gx=screen.gx, gy=gy, in_view=in_view, px_per_div=screen.px_per_div)

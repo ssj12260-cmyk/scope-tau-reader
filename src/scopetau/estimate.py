@@ -31,8 +31,14 @@ FALLBACK_TAU_DIVISOR = 3.0               # 시작값이 없으면 (관측 구간
 
 
 def normalized_progress(v: np.ndarray, v_start: float, v_final: float) -> np.ndarray:
-    """시작 전압 0에서 최종 전압 1로 가는 진행률. 충전·방전 방향과 관계없이 쓸 수 있다."""
-    return (np.asarray(v, dtype=float) - v_start) / (v_final - v_start)
+    """시작 전압 0에서 최종 전압 1로 가는 진행률. 충전·방전 방향과 관계없이 쓸 수 있다.
+
+    시작과 최종 전압이 같으면(변화가 없는 구간) 진행률을 정할 수 없으므로 모두 nan이다.
+    """
+    change = v_final - v_start
+    if change == 0:
+        return np.full(np.shape(v), np.nan)
+    return (np.asarray(v, dtype=float) - v_start) / change
 
 
 def exp_response(t: np.ndarray, t_start: float, v_start: float, v_final: float,
@@ -190,6 +196,9 @@ def fit_free_final(t: np.ndarray, v: np.ndarray, t_start: float, tau_init: float
             return math.inf
 
     tau = _minimize_over_log_tau(sse, _starting_tau(t, t_start, tau_init))
-    (v_final, amplitude), total = linear_part(tau)
+    try:
+        (v_final, amplitude), total = linear_part(tau)
+    except np.linalg.LinAlgError:  # 거의 평평한 구간에서 탐색이 풀 수 없는 τ에 멈춘 경우
+        return FreeFinalFit(tau=math.nan, v_start=math.nan, v_final=math.nan, rmse=math.nan)
     return FreeFinalFit(tau=tau, v_start=float(v_final + amplitude), v_final=float(v_final),
                         rmse=math.sqrt(total / len(t)))
