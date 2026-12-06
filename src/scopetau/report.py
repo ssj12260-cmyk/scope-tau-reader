@@ -1,0 +1,120 @@
+"""분석 결과 저장과 표시: 추적선 CSV, 결과 JSON, 원본 위 오버레이 그림, 콘솔 요약."""
+from __future__ import annotations
+
+import csv
+import json
+import math
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+from .analysis import AnalysisResult, SegmentResult  # noqa: E402
+from .calibrate import apply_homography  # noqa: E402
+from .estimate import E_FOLD_FRACTION, exp_response  # noqa: E402
+
+TRACE_LINE_COLOR = "#ff3b30"
+FIT_LINE_COLOR = "#ffffff"
+MARK_COLOR = "#ffd60a"
+
+
+def use_korean_font() -> None:
+    """그래프의 한글이 깨지지 않도록 맑은 고딕을 쓴다(없으면 기본 글꼴)."""
+    plt.rcParams["font.family"] = ["Malgun Gothic", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+
+
+def ms(seconds: float) -> str:
+    return "—" if not math.isfinite(seconds) else f"{seconds * 1e3:.4g} ms"
+
+
+def segment_line(seg: SegmentResult) -> str:
+    """콘솔 한 줄 요약. 보류한 구간의 값은 '진단값'으로만 표시한다."""
+    values = f"τ(63.2%) = {ms(seg.tau_632)}, τ(전체 곡선) = {ms(seg.tau_fit)}"
+    if seg.is_read:
+        return f"[{seg.label}] 판독 | {values} | 유효 열 {seg.valid_ratio:.0%}, 끝부분 차이 {seg.settle_rel_diff:.1%}"
+    return f"[{seg.label}] 판독 보류: {' / '.join(seg.reasons)} | (진단값) {values}"
+
+
+def write_trace_csv(result: AnalysisResult, path: Path) -> None:
+    calib, trace = result.calibration, result.trace
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(["column", "gx_div", "time_s", "gy_div", "voltage_V", "found", "in_view"])
+        for col, (gx, gy, found, view) in enumerate(zip(trace.gx, trace.gy, trace.valid, trace.in_view)):
+            writer.writerow([col, f"{gx:.5f}", f"{float(calib.time_of(gx)):.9g}",
+                             "" if not math.isfinite(gy) else f"{gy:.5f}",
+                             "" if not math.isfinite(gy) else f"{float(calib.volt_of(gy)):.6g}", int(found), int(view)])
+
+
+def result_dict(result: AnalysisResult) -> dict:
+    cfg, calib = result.config, result.calibration
+    return {
+        "image": cfg.image_path.name,
+        "input_time_per_div_s": cfg.time_per_div,
+        "input_volt_per_div_V": cfg.volt_per_div,
+        "control_points": len(cfg.control_points),
+        "calibration_rms_px": calib.fit_rms_px,
+        "rectified_px_per_div": result.screen.px_per_div,
+        "segments": [seg.summary() for seg in result.segments],
+    }
+
+
+def write_result_json(result: AnalysisResult, path: Path) -> None:
+    def clean(value):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        return value
+
+    data = result_dict(result)
+    data["segments"] = [{k: clean(v) for k, v in seg.items()} for seg in data["segments"]]
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _to_px(result: AnalysisResult, t, v) -> np.ndarray:
+    calib = result.calibration
+    div = np.column_stack([calib.div_of_time(t), calib.div_of_volt(v)])
+    return apply_homography(calib.div_to_px, div)
+
+
+def draw_overlay(image: np.ndarray, result: AnalysisResult, path: Path, title: str = "") -> None:
+    """원본 사진 위에 추적선(빨강), 시작점·63.2% 교차점(노랑), 맞춘 곡선(흰 점선)을 겹쳐 그린다."""
+    use_korean_font()
+    height, width = image.shape[:2]
+    fig_w = 9.0
+    fig, ax = plt.subplots(figsize=(fig_w, fig_w * height / width + 0.9 + 0.28 * len(result.segments)))
+    ax.imshow(image)
+    trace, calib = result.trace, result.calibration
+    found = trace.valid
+    pts = apply_homography(calib.div_to_px, np.column_stack([trace.gx[found], trace.gy[found]]))
+    ax.plot(pts[:, 0] - 0.5, pts[:, 1] - 0.5, ".", ms=1.6, color=TRACE_LINE_COLOR, label="추적선")
+    for seg in result.segments:
+        if seg.samples_t is None or len(seg.samples_t) == 0:
+            continue
+        t_model = np.linspace(seg.t_start, seg.samples_t[-1], 200)
+        model = _to_px(result, t_model, exp_response(t_model, seg.t_start, seg.v_start, seg.v_final, seg.tau_fit))
+        ax.plot(model[:, 0] - 0.5, model[:, 1] - 0.5, "--", lw=1.2, color=FIT_LINE_COLOR)
+        start = _to_px(result, [seg.t_start], [seg.v_start])[0]
+        ax.plot(start[0] - 0.5, start[1] - 0.5, "o", ms=6, mfc="none", mec=MARK_COLOR, mew=1.5)
+        if math.isfinite(seg.crossing_time):
+            target = seg.v_start + E_FOLD_FRACTION * (seg.v_final - seg.v_start)
+            cross = _to_px(result, [seg.crossing_time], [target])[0]
+            ax.plot(cross[0] - 0.5, cross[1] - 0.5, "x", ms=8, mew=2, color=MARK_COLOR)
+        ax.annotate(seg.label, (start[0], start[1]), xytext=(6, -10), textcoords="offset points",
+                    color=MARK_COLOR, fontsize=9, fontweight="bold")
+    ax.set_xlim(0, width)
+    ax.set_ylim(height, 0)
+    ax.axis("off")
+    lines = [segment_line(seg) for seg in result.segments]
+    note = (f"입력 감도 {calib.time_per_div * 1e3:g} ms/div, {calib.volt_per_div:g} V/div · "
+            f"흰 점선: 전체 곡선 최소제곱, ○ 시작점, × 63.2% 교차점")
+    fig.text(0.01, 0.01, "\n".join(lines + [note]), fontsize=8.5, va="bottom", ha="left", family="Malgun Gothic")
+    if title:
+        ax.set_title(title, fontsize=11)
+    fig.subplots_adjust(left=0.01, right=0.99, top=0.95 if title else 0.99,
+                        bottom=(0.9 + 0.28 * len(result.segments)) / fig.get_figheight())
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
