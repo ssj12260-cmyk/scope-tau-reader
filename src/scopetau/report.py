@@ -42,12 +42,15 @@ def ms(seconds: float) -> str:
 
 
 def segment_line(seg: SegmentResult) -> str:
-    """콘솔 한 줄 요약. 보류한 구간의 값은 '진단값'으로만 표시한다."""
-    values = f"τ(63.2%) = {ms(seg.tau_632)}, τ(전체 곡선) = {ms(seg.tau_fit)}"
+    """최종 판독값·선택 방법을 먼저 쓰고, 같은 끝값에 기초한 두 비교값을 구분한다."""
+    values = f"끝값 고정 진단: 63.2% {ms(seg.tau_632)}, 곡선 {ms(seg.tau_fit)}"
     if seg.is_read:
-        return (f"[{seg.label}] 판독 | {values} | 유효 열 {seg.valid_ratio:.0%}, "
-                f"끝부분 차이 {seg.settle_rel_diff:.1%}")
-    return f"[{seg.label}] 판독 보류: {' / '.join(seg.reasons)} | (진단값) {values}"
+        method = "최종 전압 자유 적합" if seg.reported_method == "free_fit" else "끝값 고정 적합"
+        check = f", 앞부분 재적합 {ms(seg.tau_prefix)}" if math.isfinite(seg.tau_prefix) else ""
+        return (f"[{seg.label}] 판독 | 최종 τ = {ms(seg.reported_tau)} ({method}{check}) | "
+                f"{values} | 유효 열 {seg.valid_ratio:.0%}")
+    reason = " / ".join(seg.reasons)
+    return f"[{seg.label}] 판독 보류: {reason}" + (f" | {values}" if math.isfinite(seg.tau_fit) else "")
 
 
 # =====================================================================================
@@ -124,7 +127,7 @@ def _overlay_text(result: AnalysisResult) -> str:
     calib = result.calibration
     lines = [segment_line(seg) for seg in result.segments]
     lines.append(f"입력 감도 {calib.time_per_div * 1e3:g} ms/div, {calib.volt_per_div:g} V/div · "
-                 "빨강: 추적선, 흰 점선: 전체 곡선 최소제곱, ○ 시작점, × 63.2% 교차점")
+                 "빨강: 추적선, 흰 점선: 채택 곡선(보류 시 진단), ○ 관측 시작점, × 끝값 고정 63.2%")
     return "\n".join(_wrap(line) for line in lines)
 
 
@@ -139,10 +142,13 @@ def _draw_trace(ax, result: AnalysisResult) -> None:
 
 def _draw_segment_marks(ax, result: AnalysisResult, seg: SegmentResult) -> None:
     """구간 하나의 맞춘 곡선(흰 점선), 시작점(○), 63.2% 교차점(×), 구간 이름."""
-    if seg.samples_t is None or len(seg.samples_t) == 0:
+    if len(seg.samples_t) == 0 or not math.isfinite(seg.tau_fit):
         return
     t_model = np.linspace(seg.t_start, seg.samples_t[-1], FIT_CURVE_POINTS)
-    v_model = exp_response(t_model, seg.t_start, seg.v_start, seg.v_final, seg.tau_fit)
+    if seg.reported_method == "free_fit":
+        v_model = exp_response(t_model, seg.t_start, seg.v_start_free, seg.v_final_free, seg.reported_tau)
+    else:
+        v_model = exp_response(t_model, seg.t_start, seg.v_start, seg.v_final, seg.tau_fit)
     model = _to_px(result, t_model, v_model)
     ax.plot(model[:, 0] - 0.5, model[:, 1] - 0.5, "--", lw=1.2, color=FIT_LINE_COLOR)
 

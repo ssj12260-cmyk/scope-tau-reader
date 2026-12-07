@@ -5,3 +5,4 @@ __pycache__/
 video/*.mp4
 # 제출용 zip은 저장소 밖으로 만든다.
 *.zip
+results/demo/

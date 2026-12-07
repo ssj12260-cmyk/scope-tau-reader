@@ -15,7 +15,7 @@ from PIL import Image
 from . import estimate
 from .bmp_io import read_bmp24
 from .calibrate import RectifiedScreen, ScreenCalibration, apply_homography, calibrate, rectify
-from .reliability import DEFAULT_RULES, ReliabilityRules, hold_reasons, settle_check
+from .reliability import DEFAULT_RULES, ReliabilityRules, TauSelection, hold_reasons, select_tau, settle_check
 from .trace import Trace, TraceColor, extract_trace
 
 STEP_GUARD_COLUMNS = 1      # 스텝 바로 옆 열은 세로선이 지나므로 쓰지 않는다
@@ -117,24 +117,28 @@ class SegmentResult:
     mode: str
     status: str                  # "판독" 또는 "보류"
     reasons: list[str]           # 보류 사유(판독이면 빈 목록)
-    t_start: float
-    v_start: float
-    v_final: float               # 끝부분 중앙값으로 정한 최종 전압
-    tau_632: float
-    tau_fit: float
-    tau_loglin: float
-    tau_free: float
-    v_final_free: float          # 확장 방법이 추정한 최종 전압
-    crossing_time: float
-    crossing_gap: int
-    valid_ratio: float
-    n_samples: int
-    settle_rel_diff: float
-    change_div: float
-    fit_rmse_v: float
-    window_s: float              # 시작점부터 마지막 표본까지의 시간
-    samples_t: np.ndarray = field(repr=False, default=None)
-    samples_v: np.ndarray = field(repr=False, default=None)
+    t_start: float = math.nan
+    v_start: float = math.nan
+    v_final: float = math.nan    # 끝부분 중앙값으로 정한 최종 전압
+    tau_632: float = math.nan
+    tau_fit: float = math.nan    # 관측 끝값 고정 적합(진단값)
+    tau_loglin: float = math.nan
+    tau_free: float = math.nan
+    v_final_free: float = math.nan          # 자유 적합이 추정한 최종 전압
+    v_start_free: float = math.nan
+    crossing_time: float = math.nan
+    crossing_gap: int = 0
+    valid_ratio: float = 0.0
+    n_samples: int = 0
+    settle_rel_diff: float = math.nan
+    change_div: float = math.nan
+    fit_rmse_v: float = math.nan
+    window_s: float = math.nan   # 시작점부터 마지막 표본까지의 시간
+    reported_tau: float = math.nan          # 최종값(보류는 nan, JSON은 null)
+    reported_method: str | None = None     # tail_fit 또는 free_fit
+    tau_prefix: float = math.nan            # 앞부분 재적합을 수행했을 때만 채운다
+    samples_t: np.ndarray = field(repr=False, default_factory=lambda: np.empty(0))
+    samples_v: np.ndarray = field(repr=False, default_factory=lambda: np.empty(0))
 
     @property
     def is_read(self) -> bool:
@@ -142,8 +146,9 @@ class SegmentResult:
 
     def summary(self) -> dict:
         """CSV·JSON에 쓸 값(표본 배열은 뺀다)."""
-        keys = ["label", "mode", "status", "t_start", "v_start", "v_final", "tau_632", "tau_fit",
-                "tau_loglin", "tau_free", "v_final_free", "crossing_time", "crossing_gap",
+        keys = ["label", "mode", "status", "reported_tau", "reported_method", "tau_prefix",
+                "t_start", "v_start", "v_final", "tau_632", "tau_fit",
+                "tau_loglin", "tau_free", "v_start_free", "v_final_free", "crossing_time", "crossing_gap",
                 "valid_ratio", "n_samples", "settle_rel_diff", "change_div", "fit_rmse_v",
                 "window_s"]
         row = {k: getattr(self, k) for k in keys}
@@ -203,7 +208,8 @@ def _jump_start_column(trace: Trace, spec: SegmentSpec) -> int | None:
     """
     valid = np.flatnonzero(trace.valid)
     steps = np.abs(np.diff(trace.gy[valid]))  # steps[p]: p번째와 p+1번째 표본의 높이 차
-    near = np.flatnonzero(np.abs(trace.gx[valid[:-1]] - spec.start_div) <= EDGE_SEARCH_HALF_DIV)
+    near = np.flatnonzero((np.abs(trace.gx[valid[:-1]] - spec.start_div) <= EDGE_SEARCH_HALF_DIV)
+                          & (np.diff(valid) == 1) & (steps >= EDGE_STEP_MIN_DIV))
     if len(near) == 0:
         return None
     pos = int(near[np.argmax(steps[near])]) + 1  # 가장 큰 차 바로 뒤 표본
@@ -212,18 +218,18 @@ def _jump_start_column(trace: Trace, spec: SegmentSpec) -> int | None:
     return int(valid[pos])
 
 
-def _start_after_jump(trace: Trace, calib: ScreenCalibration, spec: SegmentSpec) -> _SegmentStart:
+def _start_after_jump(trace: Trace, calib: ScreenCalibration, spec: SegmentSpec) -> _SegmentStart | None:
     """급변 직후 첫 표본을 시작점(시각·전압)으로 쓴다."""
     columns = _segment_columns(trace, spec.start_div - EDGE_SEARCH_HALF_DIV, spec.end_div, 0)
     first = _jump_start_column(trace, spec)
     if first is None:
-        raise ValueError(f"구간 '{spec.label}': 급변 지점을 찾지 못했습니다")
+        return None
     t_start = float(calib.time_of(trace.gx[first]))
     v_start = float(calib.volt_of(trace.gy[first]))
     return _SegmentStart(columns[columns >= first], t_start, v_start, None)
 
 
-def _find_start(trace: Trace, calib: ScreenCalibration, spec: SegmentSpec) -> _SegmentStart:
+def _find_start(trace: Trace, calib: ScreenCalibration, spec: SegmentSpec) -> _SegmentStart | None:
     if spec.mode == "step":
         return _start_after_step(trace, calib, spec)
     if spec.mode == "jump":
@@ -257,9 +263,15 @@ def analyze_segment(trace: Trace, calib: ScreenCalibration, spec: SegmentSpec,
                     rules: ReliabilityRules = DEFAULT_RULES) -> SegmentResult:
     """구간 하나: 시작점 → 표본 → 최종 전압과 정착 검사 → τ 네 가지 → 판독/보류."""
     start = _find_start(trace, calib, spec)
+    if start is None:
+        return SegmentResult(spec.label, spec.mode, STATUS_HOLD, ["급변 지점을 찾을 수 없음"])
     used = start.columns[trace.valid[start.columns]]
+    valid_ratio = len(used) / len(start.columns) if len(start.columns) else 0.0
     if len(used) < MIN_SEGMENT_SAMPLES:
-        raise ValueError(f"구간 '{spec.label}': 파형 표본이 {MIN_SEGMENT_SAMPLES}개 미만입니다")
+        return SegmentResult(spec.label, spec.mode, STATUS_HOLD,
+                             [f"추적 가능한 파형 표본 {len(used)}개 < {MIN_SEGMENT_SAMPLES}개"],
+                             t_start=start.t_start, v_start=start.v_start, valid_ratio=valid_ratio,
+                             n_samples=len(used))
     t = calib.time_of(trace.gx[used])
     v = calib.volt_of(trace.gy[used])
     # 기준선이 없으면 첫 표본으로 대신 계산한다(이 경우 아래 규칙에서 보류된다)
@@ -270,16 +282,21 @@ def analyze_segment(trace: Trace, calib: ScreenCalibration, spec: SegmentSpec,
     change_div = abs(v_final - v_start) / calib.volt_per_div
     tau = _estimate_tau(t, v, used, start.t_start, v_start, v_final)
 
-    valid_ratio = len(used) / len(start.columns)
     reasons = hold_reasons(rules, valid_ratio=valid_ratio, baseline_samples=start.baseline_samples,
                            settle=settle, change_div=change_div,
                            crossing_found=math.isfinite(tau.crossing.tau),
                            crossing_gap=tau.crossing.gap_columns)
+    selected = TauSelection()
+    if not reasons:
+        selected = select_tau(rules, t, v, start.t_start, tau.fit.tau, tau.free.tau)
+        if selected.reason:
+            reasons.append(selected.reason)
     return SegmentResult(
         label=spec.label, mode=spec.mode, status=STATUS_HOLD if reasons else STATUS_READ,
+        reported_tau=selected.value, reported_method=selected.method, tau_prefix=selected.prefix_tau,
         reasons=reasons, t_start=start.t_start, v_start=v_start, v_final=v_final,
         tau_632=tau.crossing.tau, tau_fit=tau.fit.tau, tau_loglin=tau.loglin,
-        tau_free=tau.free.tau, v_final_free=tau.free.v_final,
+        tau_free=tau.free.tau, v_final_free=tau.free.v_final, v_start_free=tau.free.v_start,
         crossing_time=tau.crossing.time, crossing_gap=tau.crossing.gap_columns,
         valid_ratio=valid_ratio, n_samples=len(used), settle_rel_diff=settle.rel_diff,
         change_div=change_div, fit_rmse_v=tau.fit.rmse, window_s=float(t[-1] - start.t_start),
