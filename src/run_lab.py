@@ -2,12 +2,8 @@
 
     python src/run_lab.py          (저장소 맨 위 폴더에서, 약 3분: 대부분 몬테카를로 300회 분석)
 
-1. 사진마다 분석(축 보정 → 펴기 → 추적 → 구간별 τ와 판독/보류)하고 오버레이 그림을 저장한다.
-2. 축 보정 독립 검사: 사각파 주기(함수발생기 1 kHz → 1 ms), 커서 Y1·Y2·ΔY(오실로스코프 표시값).
-3. τ를 기준 범위(R: DMM 측정값, C: 공칭 ± 허용오차, 발생기 출력 저항 0~50 Ω)와 비교한다.
-4. 최종 전압 가정의 영향: 끝부분 중앙값(기본) / Vf 동시 추정 / 이론값 0 V.
-5. 눈금 대응점 몬테카를로(5강): 교차점 99개를 σ = 1 px, 네 모서리만 σ = 2 px로 흔들고,
-   시행마다 판독 여부와 확정에 쓴 방법(고정 종점·자유 종점)을 기록한다.
+정답 τ가 없으므로 축 보정(사각파 주기, 커서 표시값), τ의 기준 범위(R·C와 허용오차),
+최종 전압 가정, 눈금 대응점 몬테카를로(5강)로 나눠서 검사한다.
 """
 from __future__ import annotations
 
@@ -85,8 +81,6 @@ MC_CONDITIONS = (McCondition("all99", "교차점 99개, σ = 1 px", 1.0, False),
 
 @dataclass
 class PhotoReport:
-    """사진 한 장의 분석 결과와 검사 결과."""
-
     name: str
     result: AnalysisResult
     band: ReferenceBand
@@ -99,9 +93,6 @@ class PhotoReport:
         return [seg for seg in self.result.segments if seg.status == STATUS_READ]
 
 
-# =====================================================================================
-# 1. 분석과 검사
-# =====================================================================================
 def analyze_photo(name: str, reference: LabReference) -> tuple[np.ndarray, PhotoReport]:
     config = AnalysisConfig.load(LAB_DIR / f"{name}.json")
     image = load_image(config.image_path)
@@ -121,7 +112,6 @@ def analyze_photo(name: str, reference: LabReference) -> tuple[np.ndarray, Photo
 
 
 def visible_tau_count(seg: SegmentResult, band: ReferenceBand) -> float:
-    """구간 길이를 공칭 τ(R·C)로 나눈 값: 몇 τ가 화면에 보였는가."""
     return seg.window_s / band.nominal
 
 
@@ -136,7 +126,6 @@ def expected_status(seg: SegmentResult, band: ReferenceBand) -> str:
 
 
 def mc_stats(mc: MonteCarloResult, method: str = "tau_fit") -> tuple[float, float]:
-    """몬테카를로 τ의 평균과 표준편차(초). 값이 없는 실행은 뺀다."""
     values = mc.tau[method][np.isfinite(mc.tau[method])]
     if len(values) < 2:
         return math.nan, math.nan
@@ -149,11 +138,7 @@ def mc_stats_if_read(seg: SegmentResult, mc: MonteCarloResult,
     return mc_stats(mc, method) if seg.status == STATUS_READ else (math.nan, math.nan)
 
 
-# =====================================================================================
-# 2. 파일 저장
-# =====================================================================================
 def save_photo_outputs(image: np.ndarray, report: PhotoReport) -> None:
-    """사진별 오버레이 그림, 추적선 CSV, 결과 JSON을 results/lab/에 저장한다."""
     DETAIL_DIR.mkdir(parents=True, exist_ok=True)
     write_trace_csv(report.result, DETAIL_DIR / f"{report.name}_trace.csv")
     write_result_json(report.result, DETAIL_DIR / f"{report.name}_result.json")
@@ -233,9 +218,6 @@ def write_csv(rows: list[dict], path: Path) -> None:
         writer.writerows(rows)
 
 
-# =====================================================================================
-# 3. 그래프
-# =====================================================================================
 @dataclass
 class _PanelRow:
     label: str          # '구간 · 방법'
@@ -256,7 +238,7 @@ def _panel_rows(rep: PhotoReport) -> list[_PanelRow]:
 
 
 def _draw_value(ax, row: _PanelRow, y: float, lo: float, hi: float) -> None:
-    """τ 하나를 그린다. 축 밖의 값은 축 끝에 화살표(◀ ▶)로 두고 숫자를 적는다."""
+    """축 밖의 값은 축 끝에 화살표(◀ ▶)로 두고 숫자를 적는다."""
     if not math.isfinite(row.tau):
         return
     outside = "<" if row.tau < lo else ">" if row.tau > hi else ""
@@ -273,7 +255,6 @@ def _draw_value(ax, row: _PanelRow, y: float, lo: float, hi: float) -> None:
 
 
 def _draw_photo_panel(ax, rep: PhotoReport) -> None:
-    """사진 한 장: 기준 범위(회색 띠), 공칭 R·C(점선), 구간·방법별 τ(한 행에 하나)."""
     band = rep.band
     lo = band.low / 10 ** AXIS_DECADES_AROUND_BAND
     hi = band.high * 10 ** AXIS_DECADES_AROUND_BAND
@@ -353,9 +334,6 @@ def plot_monte_carlo(rep: PhotoReport, seg: SegmentResult, path: Path) -> None:
     plt.close(fig)
 
 
-# =====================================================================================
-# 4. 요약 문서
-# =====================================================================================
 def fmt_tau(seconds: float) -> str:
     if not math.isfinite(seconds):
         return "—"
@@ -540,9 +518,6 @@ def write_summary(reports: list[PhotoReport], reference: LabReference, path: Pat
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-# =====================================================================================
-# 5. 실행
-# =====================================================================================
 def main() -> None:
     reference = LabReference.load(LAB_DIR / "reference.json")
     reports = []

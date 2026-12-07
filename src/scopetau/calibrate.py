@@ -1,11 +1,8 @@
-"""축 보정: 사진의 픽셀 좌표 ↔ 화면 격자 좌표(칸) ↔ 시간·전압.
+"""축 보정: 사진 픽셀 ↔ 격자 좌표(칸) ↔ 시간·전압.
 
-- 4-2강 최소제곱법: 정규방정식 XᵀX a = Xᵀy 를 직접 세워 푼다(solve_normal_equations).
-- 4-1강 행렬: 눈금 교차점 여러 개로 3×3 사영 변환(호모그래피) H를 구한다.
-  정면 사진이면 H는 단순한 배율·이동이 되고, 비스듬히 찍은 사진이면 원근까지 보정된다.
-- 구한 H로 사진을 '격자 한 칸이 정사각형인' 정면 화면으로 다시 샘플링한다(쌍선형 보간).
-
-격자 좌표 gx는 왼쪽 격자선에서 오른쪽으로, gy는 맨 아래 격자선에서 위로 센 칸 수다.
+눈금 교차점 여러 개로 3×3 사영 변환(호모그래피)을 정규방정식으로 구하고(4-1, 4-2강), 사진을
+격자 한 칸이 정사각형인 정면 화면으로 다시 샘플링한다. 비스듬히 찍은 사진은 원근까지 보정된다.
+gx는 왼쪽 격자선에서 오른쪽으로, gy는 맨 아래 격자선에서 위로 센 칸 수다.
 """
 from __future__ import annotations
 
@@ -16,21 +13,17 @@ import numpy as np
 MIN_RECTIFIED_PX_PER_DIV = 10  # 펴진 화면의 한 칸이 이보다 작으면 선을 구분하기 어렵다
 
 
-# =====================================================================================
-# 1. 최소제곱 호모그래피
-# =====================================================================================
 def solve_normal_equations(design: np.ndarray, target: np.ndarray) -> np.ndarray:
-    """최소제곱 해 a = argmin |X a − y|². 4-2강의 XᵀX a = Xᵀy 를 그대로 푼다."""
+    """4-2강의 XᵀX a = Xᵀy를 그대로 푼다."""
     xtx = design.T @ design
     xty = design.T @ target
     return np.linalg.solve(xtx, xty)
 
 
 def _normalizing_transform(points: np.ndarray) -> np.ndarray:
-    """점들의 중심을 원점으로, 원점까지 평균 거리를 √2로 옮기는 3×3 변환.
+    """점들의 중심을 원점으로, 원점까지 평균 거리를 √2로 옮기는 3×3 변환(Hartley 정규화).
 
-    픽셀 좌표(수백)와 1을 한 행렬에 섞으면 XᵀX의 크기 차이가 커져 수치 오차가 생기므로,
-    정규방정식을 풀기 전에 좌표의 크기를 맞춘다(Hartley 정규화).
+    픽셀 좌표(수백)와 1을 한 행렬에 섞으면 XᵀX의 크기 차이가 커져 수치 오차가 생긴다.
     """
     center = points.mean(axis=0)
     mean_dist = np.mean(np.linalg.norm(points - center, axis=1))
@@ -41,16 +34,14 @@ def _normalizing_transform(points: np.ndarray) -> np.ndarray:
 
 
 def apply_homography(h: np.ndarray, points: np.ndarray) -> np.ndarray:
-    """(N, 2) 점들에 3×3 사영 변환을 적용한다: [x', y', w] = H [u, v, 1], 결과는 (x'/w, y'/w)."""
     pts = np.asarray(points, dtype=float)
     homogeneous = np.column_stack([pts, np.ones(len(pts))]) @ h.T
     return homogeneous[:, :2] / homogeneous[:, 2:3]
 
 
 def fit_homography(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
-    """src → dst 사영 변환 H(h33 = 1)를 대응점 4개 이상으로부터 최소제곱으로 구한다.
+    """src → dst 사영 변환 H(h33 = 1)를 대응점 4개 이상으로 구한다.
 
-    대응점 하나가 식 두 개를 만든다.
         x' = (h11 u + h12 v + h13) / (h31 u + h32 v + 1)
         y' = (h21 u + h22 v + h23) / (h31 u + h32 v + 1)
     양변에 분모를 곱하면 h에 대한 1차식이 되므로, 미지수 8개를 정규방정식으로 푼다.
@@ -78,13 +69,8 @@ def fit_homography(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
     return h / h[2, 2]
 
 
-# =====================================================================================
-# 2. 보정 결과: 픽셀 ↔ 칸 ↔ 시간·전압
-# =====================================================================================
 @dataclass
 class ScreenCalibration:
-    """사진 픽셀 ↔ 격자(칸) ↔ 시간·전압 변환."""
-
     px_to_div: np.ndarray       # 3×3 호모그래피: 사진 픽셀 → 칸
     div_to_px: np.ndarray       # 3×3 호모그래피: 칸 → 사진 픽셀
     divisions: tuple[int, int]
@@ -119,7 +105,6 @@ class ScreenCalibration:
 def calibrate(control_points: list[dict], divisions: tuple[int, int], time_per_div: float,
               volt_per_div: float, time_at_left: float = 0.0,
               volt_at_bottom: float = 0.0) -> ScreenCalibration:
-    """설정 파일의 대응점({"px": [u, v], "div": [gx, gy]})으로 변환식을 만든다."""
     px = np.array([p["px"] for p in control_points], dtype=float)
     div = np.array([p["div"] for p in control_points], dtype=float)
     px_to_div = fit_homography(px, div)
@@ -133,14 +118,8 @@ def calibrate(control_points: list[dict], divisions: tuple[int, int], time_per_d
     )
 
 
-# =====================================================================================
-# 3. 화면 펴기(정면 격자 화면으로 다시 샘플링)
-# =====================================================================================
 def bilinear_sample(image: np.ndarray, u: np.ndarray, v: np.ndarray):
-    """연속 좌표(픽셀 중심 = 정수 + 0.5)에서 쌍선형 보간한 RGB 값과 '사진 안' 여부를 돌려준다.
-
-    주변 네 픽셀 값을 가로 비율 fx, 세로 비율 fy로 가중 평균한다.
-    """
+    """픽셀 중심이 (정수 + 0.5)인 연속 좌표에서 쌍선형 보간한 RGB 값과 '사진 안' 여부."""
     height, width = image.shape[:2]
     x = u - 0.5  # 픽셀 중심이 정수가 되도록 옮긴 좌표
     y = v - 0.5
@@ -183,11 +162,7 @@ class RectifiedScreen:
 
 def rectify(image: np.ndarray, calib: ScreenCalibration,
             px_per_div: int | None = None) -> RectifiedScreen:
-    """사진을 정면 격자 화면으로 다시 샘플링한다.
-
-    px_per_div를 주지 않으면 사진의 해상도와 비슷하게 정한다.
-    정면 합성 화면에서는 원래 픽셀을 그대로 옮기게 된다.
-    """
+    """px_per_div를 주지 않으면 사진 해상도에 맞춘다. 그래서 정면 합성 화면은 원래 픽셀이 그대로 옮겨진다."""
     if px_per_div is None:
         px_per_div = max(int(round(calib.px_per_div_estimate())), MIN_RECTIFIED_PX_PER_DIV)
     n_cols = calib.divisions[0] * px_per_div + 1

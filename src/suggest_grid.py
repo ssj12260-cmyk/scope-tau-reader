@@ -1,6 +1,6 @@
 """실측 사진의 격자 교차점(대응점)을 찾아 분석 설정에 넣는다.
 
-    python src/suggest_grid.py data/lab/clamper_R100.json --corners 27,42 1043,42 1043,478 27,478
+    python src/suggest_grid.py data/lab/clamper_R100.json --corners 25,39 1042,39 1042,489 25,489
 
 --corners: 격자 바깥 네 모서리의 대략적인 픽셀 위치(왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래).
            그림판에서 마우스를 올리면 창 아래쪽에 나오는 좌표를 적으면 된다(± 10픽셀 정도면 충분).
@@ -28,7 +28,6 @@ def parse_corner(text: str) -> tuple[float, float]:
 
 
 def save_check_figure(image, grid: GridResult, path: Path, title: str) -> None:
-    """찾은 격자선(하늘색)과 교차점(빨강)을 원본 위에 그린다."""
     use_korean_font()
     height, width = image.shape[:2]
     fig, ax = plt.subplots(figsize=(9, 9 * height / width + 0.5))

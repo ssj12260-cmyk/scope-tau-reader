@@ -37,12 +37,10 @@ def use_korean_font() -> None:
 
 
 def ms(seconds: float) -> str:
-    """초를 'x.xxx ms' 문자열로. 값이 없으면 '—'."""
     return "—" if not math.isfinite(seconds) else f"{seconds * 1e3:.4g} ms"
 
 
 def segment_line(seg: SegmentResult) -> str:
-    """최종 판독값·선택 방법을 먼저 쓰고, 같은 끝값에 기초한 두 비교값을 구분한다."""
     values = f"끝값 고정 진단: 63.2% {ms(seg.tau_632)}, 곡선 {ms(seg.tau_fit)}"
     if seg.is_read:
         method = "최종 전압 자유 적합" if seg.reported_method == "free_fit" else "끝값 고정 적합"
@@ -53,17 +51,13 @@ def segment_line(seg: SegmentResult) -> str:
     return f"[{seg.label}] 판독 보류: {reason}" + (f" | {values}" if math.isfinite(seg.tau_fit) else "")
 
 
-# =====================================================================================
-# 1. 파일 저장
-# =====================================================================================
 def _optional(value: float, fmt: str) -> str:
     return "" if not math.isfinite(value) else format(value, fmt)
 
 
 def write_trace_csv(result: AnalysisResult, path: Path) -> None:
-    """열마다 시간·전압과 파형을 찾았는지 여부를 저장한다(엑셀에서 열리도록 BOM 포함 UTF-8)."""
     calib, trace = result.calibration, result.trace
-    with path.open("w", newline="", encoding="utf-8-sig") as f:
+    with path.open("w", newline="", encoding="utf-8-sig") as f:  # BOM이 있어야 엑셀이 UTF-8로 연다
         writer = csv.writer(f)
         writer.writerow(["column", "gx_div", "time_s", "gy_div", "voltage_V", "found", "in_view"])
         for col in range(len(trace.gx)):
@@ -74,36 +68,26 @@ def write_trace_csv(result: AnalysisResult, path: Path) -> None:
                              int(trace.valid[col]), int(trace.in_view[col])])
 
 
-def result_dict(result: AnalysisResult) -> dict:
+def write_result_json(result: AnalysisResult, path: Path) -> None:
+    def clean(value):  # nan·inf는 JSON 규격에 없으므로 null로 쓴다
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        return value
+
     cfg, calib = result.config, result.calibration
-    return {
+    data = {
         "image": cfg.image_path.name,
         "input_time_per_div_s": cfg.time_per_div,
         "input_volt_per_div_V": cfg.volt_per_div,
         "control_points": len(cfg.control_points),
         "calibration_rms_px": calib.fit_rms_px,
         "rectified_px_per_div": result.screen.px_per_div,
-        "segments": [seg.summary() for seg in result.segments],
+        "segments": [{k: clean(v) for k, v in seg.summary().items()} for seg in result.segments],
     }
-
-
-def write_result_json(result: AnalysisResult, path: Path) -> None:
-    """결과 요약을 JSON으로 저장한다. nan·inf는 JSON에 없으므로 null로 바꾼다."""
-    def clean(value):
-        if isinstance(value, float) and not math.isfinite(value):
-            return None
-        return value
-
-    data = result_dict(result)
-    data["segments"] = [{k: clean(v) for k, v in seg.items()} for seg in data["segments"]]
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-# =====================================================================================
-# 2. 오버레이 그림: 원본 사진 위에 추적선, 맞춘 곡선, 시작점·63.2% 교차점
-# =====================================================================================
 def _to_px(result: AnalysisResult, t, v) -> np.ndarray:
-    """시간·전압 → 원본 사진의 픽셀 좌표."""
     calib = result.calibration
     div = np.column_stack([calib.div_of_time(t), calib.div_of_volt(v)])
     return apply_homography(calib.div_to_px, div)
@@ -132,16 +116,15 @@ def _overlay_text(result: AnalysisResult) -> str:
 
 
 def _draw_trace(ax, result: AnalysisResult) -> None:
-    """추적선을 원본 좌표로 되돌려 그린다. 파형을 못 찾은 열에서는 선을 끊는다."""
     trace = result.trace
     gy = np.where(trace.valid, trace.gy, 0.0)
     pts = apply_homography(result.calibration.div_to_px, np.column_stack([trace.gx, gy]))
     pts[~trace.valid] = np.nan  # nan인 점에서 matplotlib 선이 끊어진다
+    # 보정 좌표는 픽셀 중심이 번호 + 0.5이고, imshow는 번호 자체가 픽셀 중심이다
     ax.plot(pts[:, 0] - 0.5, pts[:, 1] - 0.5, "-", lw=1.0, color=TRACE_LINE_COLOR)
 
 
 def _draw_segment_marks(ax, result: AnalysisResult, seg: SegmentResult) -> None:
-    """구간 하나의 맞춘 곡선(흰 점선), 시작점(○), 63.2% 교차점(×), 구간 이름."""
     if len(seg.samples_t) == 0 or not math.isfinite(seg.tau_fit):
         return
     t_model = np.linspace(seg.t_start, seg.samples_t[-1], FIT_CURVE_POINTS)
@@ -163,7 +146,6 @@ def _draw_segment_marks(ax, result: AnalysisResult, seg: SegmentResult) -> None:
 
 
 def draw_overlay(image: np.ndarray, result: AnalysisResult, path: Path, title: str = "") -> None:
-    """원본 사진 위에 분석 결과를 겹친 그림을 저장한다. 아래에는 구간별 요약을 적는다."""
     use_korean_font()
     height, width = image.shape[:2]
     text = _overlay_text(result)

@@ -1,5 +1,3 @@
-"""실측 사진용 기능 시험: 과노출 파형 색, 0 V 기준점, 격자 교차점 찾기, 급변·커서 검사, 기준 범위,
-몬테카를로의 시행별 채택 방법 기록."""
 import math
 import unittest
 import warnings

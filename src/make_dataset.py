@@ -95,7 +95,6 @@ def save_condition_screens(spec: synth.ScreenSpec, truth: synth.TruthWaveform, o
 
 def save_truth(spec: synth.ScreenSpec, truth: synth.TruthWaveform, set_name: str,
                conditions: dict, truth_dir: Path) -> dict:
-    """정답 정보 JSON과 정답 전압 CSV를 저장한다."""
     info = spec.to_dict()
     info.update({
         "set": set_name,

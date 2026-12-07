@@ -1,14 +1,9 @@
-"""격자 교차점 찾기(보조 도구): 바깥 네 모서리만 대략 지정하면 격자선을 따라 교차점 위치를 다듬는다.
+"""격자 교차점 찾기: 바깥 네 모서리만 대략 지정하면 실측 사진의 대응점 99개를 만든다.
 
-실측 사진의 대응점(control_points)을 사람이 99개 모두 찍는 대신 쓴다.
-1. 네 모서리로 첫 호모그래피를 구해 각 격자선이 사진의 어디쯤 있는지 예측한다(4-1강).
-2. 격자선을 따라 여러 위치에서, 선을 가로지르는 짧은 구간의 '격자선 점수'가 가장 큰 곳을 찾는다.
-   격자선은 푸른 기가 도는 회색이다. 파형(초록이 가장 큼)·커서와 트리거 선(빨강이 가장 큼)은
-   과노출로 흰색에 가까워도 가장 큰 채널이 다르므로 점수에서 뺀다.
-3. 예측 위치에서 크게 벗어난 점(파형과 겹친 곳 등)을 버리고, 격자선마다 직선을 최소제곱으로 맞춘다
-   (4-2강). 세로선과 가로선의 교점을 대응점으로 쓴다.
-4. 교점으로 호모그래피를 다시 구해 2~3을 반복한다. 첫 회는 넓게(± 0.45칸), 다음부터는 좁게 찾는다.
-   비스듬히 찍은 사진은 네 모서리만으로는 안쪽 격자선 위치가 0.3칸 넘게 어긋날 수 있기 때문이다.
+네 모서리로 구한 첫 호모그래피로 격자선 위치를 예측하고(4-1강), 선을 가로지르는 짧은 단면에서
+'격자선 점수'가 가장 큰 곳을 찾아 격자선마다 직선을 최소제곱으로 맞춘다(4-2강). 교점으로 호모그래피를
+다시 구해 한 번 더 찾는데, 첫 회는 넓게(± 0.45칸), 다음부터는 좁게 찾는다. 비스듬히 찍은 사진은
+네 모서리만으로는 안쪽 격자선 위치가 0.3칸 넘게 어긋날 수 있기 때문이다.
 """
 from __future__ import annotations
 
@@ -32,7 +27,7 @@ MIN_POINTS_PER_LINE = 5     # 이보다 적게 찾으면 그 선은 예측 위�
 
 @dataclass
 class GridLine:
-    """사진 속 격자선 하나. 세로선은 x = slope·y + offset, 가로선은 y = slope·x + offset."""
+    """세로선은 x = slope·y + offset, 가로선은 y = slope·x + offset."""
 
     vertical: bool
     index: int          # 세로선이면 gx, 가로선이면 gy
@@ -49,7 +44,8 @@ class GridResult:
 
 
 def grid_score(image: np.ndarray) -> np.ndarray:
-    """픽셀마다 '격자선다운 정도': 색이 옅고 파랑이 가장 큰(푸른 회색) 픽셀은 밝기, 나머지는 0."""
+    """격자선은 푸른 기가 도는 회색이다. 파형(초록)·커서와 트리거 선(빨강)은 과노출로 흰색에 가까워도
+    가장 큰 채널이 다르므로 점수가 0이 된다."""
     rgb = image.astype(float)
     chroma = rgb.max(axis=-1) - rgb.min(axis=-1)
     bluish = rgb[..., 2] >= np.maximum(rgb[..., 0], rgb[..., 1]) - BLUE_TOLERANCE
@@ -63,7 +59,7 @@ def _px_per_div(h: np.ndarray, divisions: tuple[int, int]) -> float:
 
 
 def _peak_offset(profile: np.ndarray, offsets: np.ndarray) -> float | None:
-    """점수 단면에서 봉우리 위치(픽셀). 세 점 포물선으로 칸 사이 위치까지 구한다."""
+    """봉우리 위치(픽셀). 세 점 포물선으로 표본 사이 위치까지 구한다."""
     k = int(np.argmax(profile))
     if k == 0 or k == len(profile) - 1:
         return None  # 봉우리가 탐색 구간 끝이면 격자선이 구간 밖에 있다
@@ -77,7 +73,7 @@ def _peak_offset(profile: np.ndarray, offsets: np.ndarray) -> float | None:
 
 def _find_line_points(score: np.ndarray, h: np.ndarray, divisions: tuple[int, int],
                       index: int, vertical: bool, half_width_px: float) -> np.ndarray:
-    """격자선 하나를 따라가며, 선을 가로지르는 방향으로 실제 선 위치를 찾는다. 반환: (N, 2) 픽셀 좌표.
+    """격자선 하나를 따라가며 실제 선 위치를 찾는다. 반환: (N, 2) 픽셀 좌표.
 
     예측 위치로부터의 이동량이 대부분의 점과 크게 다른 점(파형·글자와 겹친 곳)은 버린다.
     """
@@ -107,7 +103,7 @@ def _find_line_points(score: np.ndarray, h: np.ndarray, divisions: tuple[int, in
 
 
 def _fit_line(points: np.ndarray, vertical: bool) -> tuple[float, float, int]:
-    """세로선은 x = a·y + b, 가로선은 y = a·x + b 를 최소제곱으로 맞춘다(먼 점은 한 번 빼고 다시)."""
+    """먼 점은 한 번 빼고 다시 맞춘다."""
     along = points[:, 1] if vertical else points[:, 0]
     across = points[:, 0] if vertical else points[:, 1]
     design = np.column_stack([along, np.ones_like(along)])
@@ -120,7 +116,7 @@ def _fit_line(points: np.ndarray, vertical: bool) -> tuple[float, float, int]:
 
 def _predicted_line(h: np.ndarray, divisions: tuple[int, int], index: int,
                     vertical: bool) -> tuple[float, float]:
-    """점을 충분히 찾지 못한 선: 현재 호모그래피가 예측하는 선 양 끝을 잇는다."""
+    """점을 충분히 찾지 못한 선은 현재 호모그래피가 예측하는 양 끝을 잇는다."""
     length = divisions[1] if vertical else divisions[0]
     ends = [[index, 0], [index, length]] if vertical else [[0, index], [length, index]]
     points = apply_homography(h, np.array(ends, dtype=float))
@@ -153,7 +149,7 @@ def _detect_lines(score: np.ndarray, h: np.ndarray, divisions: tuple[int, int],
 
 def refine_grid(image: np.ndarray, corners_px, divisions: tuple[int, int] = (10, 8),
                 search_half_divs=SEARCH_HALF_DIVS) -> GridResult:
-    """대략적인 네 모서리(왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래)로 모든 격자 교차점을 찾는다."""
+    """corners_px: 왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래 순서의 대략적인 픽셀 위치."""
     n_x, n_y = divisions
     corner_div = np.array([[0, n_y], [n_x, n_y], [n_x, 0], [0, 0]], dtype=float)
     h = fit_homography(corner_div, np.asarray(corners_px, dtype=float) + 0.5)  # 픽셀 중심 = 번호 + 0.5

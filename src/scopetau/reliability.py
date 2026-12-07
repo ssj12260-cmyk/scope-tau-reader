@@ -1,10 +1,8 @@
-"""판독 보류 규칙. 정답 τ를 몰라도 사진만으로 계산할 수 있는 조건만 쓴다.
+"""판독 보류 규칙. 정답 τ 없이 사진에서 계산할 수 있는 값만 쓴다.
 
-1. hold_reasons: 추적률, 기준선, 변화 크기, 끝부분 정착, 63.2% 교차 결측을 검사한다.
-   임계값은 개발용 합성 자료(dev)로 정하고 최종 자료를 평가하기 전에 고정했다.
-2. select_tau: 1을 통과한 구간에서 끝값을 고정한 적합과 최종 전압을 자유롭게 둔 적합을 비교해
-   어느 값을 확정할지 정한다. 기존 최종 원본을 3τ·4τ로 자른 화면에서 오판독을 발견한 뒤 추가했고,
-   새 R·C 조합으로 따로 검증했다(src/run_boundary.py).
+hold_reasons의 임계값은 개발용 합성 자료(dev)로 정하고 최종 자료를 평가하기 전에 고정했다.
+select_tau는 기존 최종 원본을 3τ·4τ로 자른 화면에서 오판독을 발견한 뒤 추가했고,
+새 R·C 조합으로 따로 검증했다(src/run_boundary.py).
 """
 from __future__ import annotations
 
@@ -37,9 +35,7 @@ DEFAULT_RULES = ReliabilityRules()
 
 @dataclass
 class SettleCheck:
-    """끝부분 정착 검사 결과. final_value는 끝부분 뒤쪽 절반의 중앙값(최종 전압 추정)이다."""
-
-    final_value: float
+    final_value: float  # 끝부분 뒤쪽 절반의 중앙값(최종 전압 추정)
     first_half_median: float
     rel_diff: float
 
@@ -48,8 +44,7 @@ def settle_check(t: np.ndarray, v: np.ndarray, t_start: float, v_start: float,
                  tail_fraction: float) -> SettleCheck:
     """구간 끝 tail_fraction 부분을 시간으로 반씩 나눠 두 중앙값을 비교한다.
 
-    파형이 최종 전압에 도달했다면 두 중앙값이 거의 같고, 아직 변하는 중이면 차이가 난다.
-    중앙값을 쓰는 이유는 추적이 튄 열 몇 개에 결과가 끌려가지 않게 하기 위해서다.
+    최종 전압에 도달했다면 두 값이 거의 같다. 중앙값을 써서 추적이 튄 열 몇 개에 끌려가지 않게 한다.
     """
     t_end = float(np.max(t))
     tail_begin = t_end - tail_fraction * (t_end - t_start)
@@ -70,7 +65,7 @@ def settle_check(t: np.ndarray, v: np.ndarray, t_start: float, v_start: float,
 def hold_reasons(rules: ReliabilityRules, *, valid_ratio: float, baseline_samples: int | None,
                  settle: SettleCheck, change_div: float, crossing_found: bool,
                  crossing_gap: int) -> list[str]:
-    """보류 사유 목록. 비어 있으면 판독한다."""
+    """비어 있으면 판독한다."""
     reasons = []
     if valid_ratio < rules.min_valid_ratio:
         reasons.append(f"추적 가능한 열 비율 {valid_ratio:.0%} < {rules.min_valid_ratio:.0%}")
@@ -90,8 +85,6 @@ def hold_reasons(rules: ReliabilityRules, *, valid_ratio: float, baseline_sample
 
 @dataclass
 class TauSelection:
-    """확정한 값·방법과 검증에 쓴 앞부분 적합값. 보류이면 최종값은 없다."""
-
     value: float = math.nan
     method: str | None = None
     prefix_tau: float = math.nan
@@ -100,12 +93,10 @@ class TauSelection:
 
 def select_tau(rules: ReliabilityRules, t: np.ndarray, v: np.ndarray, t_start: float,
                tail_tau: float, free_tau: float) -> TauSelection:
-    """기본 보류 검사를 통과한 구간에서 어느 종점 가정으로 τ를 확정할지 정한다.
+    """끝값 고정 적합과 자유 적합 중 어느 값을 확정할지 정한다.
 
-    1. 관측 길이 T가 자유 적합 τ의 ln(10)배(1차 응답의 진행률 90%)보다 짧으면 보류한다.
-    2. 끝값 고정 적합과 자유 적합이 limit(5%) 안에서 일치하면 끝값 고정 값(계획서의 기본 방법)을 쓴다.
-    3. 다르면 끝값 가정이 틀렸을 수 있으므로 앞 80% 구간만으로 자유 적합을 다시 하고,
-       전체 자유 적합과 limit 안에서 일치할 때만 자유 적합 값을 쓴다. 아니면 보류한다.
+    두 값이 limit 안에서 맞으면 계획서의 기본 방법(끝값 고정)을 쓴다. 다르면 끝값 가정이 틀렸을 수 있으므로,
+    관측 끝을 앞당겨도(앞 80%) 자유 적합이 유지될 때만 자유 적합 값을 쓴다.
     tau_agreement_limit = None은 이전 규칙(끝값 고정 값을 그대로 확정)을 재현할 때만 쓴다.
     """
     if not math.isfinite(tail_tau) or tail_tau <= 0:
@@ -123,7 +114,6 @@ def select_tau(rules: ReliabilityRules, t: np.ndarray, v: np.ndarray, t_start: f
     if abs(tail_tau / free_tau - 1) <= limit:
         return TauSelection(tail_tau, "tail_fit")
 
-    # 종점 가정에 민감하면, 관측 끝을 앞당긴 경우에도 자유 적합 τ가 유지되어야 한다.
     prefix = t <= t_start + rules.prefix_fraction * window
     if np.count_nonzero(prefix) < MIN_PREFIX_SAMPLES:
         return TauSelection(reason="앞부분 표본이 부족해 자유 적합 안정성을 확인할 수 없음")

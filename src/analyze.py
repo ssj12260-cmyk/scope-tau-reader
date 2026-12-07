@@ -1,7 +1,7 @@
 """사진 한 장 분석.
 
 사용 예(저장소 맨 위 폴더에서):
-    python src/analyze.py data/lab/clamper_R100.json --out results/lab
+    python src/analyze.py data/lab/clamper_R100.json --out results/demo
     python src/analyze.py data/synthetic/final/F01_normal.json --out results/demo --save-rectified
 """
 from __future__ import annotations
@@ -28,7 +28,6 @@ def parse_args() -> argparse.Namespace:
 
 
 def print_summary(image: np.ndarray, config: AnalysisConfig, result: AnalysisResult) -> None:
-    """입력 사진, 축 보정 품질, 입력 감도, 구간별 결과를 콘솔에 출력한다."""
     calib = result.calibration
     print(f"사진: {config.image_path.name}  ({image.shape[1]}×{image.shape[0]} px)")
     print(f"축 보정: 대응점 {len(config.control_points)}개, 재투영 오차 RMS {calib.fit_rms_px:.2f} px, "
@@ -42,7 +41,6 @@ def print_summary(image: np.ndarray, config: AnalysisConfig, result: AnalysisRes
 
 def save_outputs(image: np.ndarray, result: AnalysisResult, out_dir: Path, stem: str,
                  overlay: bool, rectified: bool) -> None:
-    """추적선 CSV, 결과 JSON, (선택) 오버레이 그림과 펴진 화면 BMP를 저장한다."""
     out_dir.mkdir(parents=True, exist_ok=True)
     write_trace_csv(result, out_dir / f"{stem}_trace.csv")
     write_result_json(result, out_dir / f"{stem}_result.json")

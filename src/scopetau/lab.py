@@ -1,13 +1,7 @@
-"""실측 사진 검사: 정답 τ를 모르는 사진에서 결과를 믿을 수 있는지 따로 확인하는 도구.
+"""실측 사진 검사: 정답 τ가 없는 사진에서 축 보정과 판독 결과를 따로 확인한다.
 
-- find_edges: 사각파의 급변(세로선) 위치를 찾는다. 같은 방향 급변 사이의 간격은 입력 주기이므로
-  함수발생기 주파수(1 kHz → 1 ms)와 비교하면 시간축 보정(호모그래피 + 입력 시간 감도)을 검사할 수 있다.
-- find_cursor_levels: 화면의 가로 커서선(Y1, Y2) 위치를 찾는다. 오실로스코프가 표시한 커서 전압과
-  비교하면 전압축 보정을 검사할 수 있다.
-- monte_carlo: 눈금 대응점을 σ 픽셀씩 흔들어 다시 분석해, 눈금을 찍는 오차가 τ에 주는 영향을
-  본다(5강 몬테카를로).
-- LabReference.band: R(DMM 측정값), C(공칭값 ± 허용오차), 함수발생기 출력 저항 범위로 τ의 기준 범위를 낸다.
-- tau_with_final_voltage: 최종 전압을 이론값(클램퍼: 0 V)으로 고정했을 때의 τ(진단용).
+사각파 주기는 시간축(함수발생기 1 kHz → 1 ms), 오실로스코프 커서 표시값은 전압축을 검사하고,
+눈금 대응점 몬테카를로(5강)는 눈금을 찍는 오차가 τ에 주는 영향을 본다.
 """
 from __future__ import annotations
 
@@ -32,21 +26,18 @@ N_CURSORS = 2               # 커서 Y1, Y2
 METHODS = ("tau_632", "tau_loglin", "tau_fit", "tau_free", "reported_tau")
 
 
-# =====================================================================================
-# 1. 사각파 급변과 주기
-# =====================================================================================
 @dataclass
 class Edge:
     gx: float           # 급변 위치(칸)
-    rising: bool        # 위로 뛰는 급변이면 True
+    rising: bool
     jump_div: float     # 급변 앞뒤 높이 차(칸)
 
 
 def find_edges(trace: Trace) -> list[Edge]:
     """이웃한 표본 사이 높이가 크게 뛰는 곳(3강 차분)을 묶어 급변 위치와 방향을 찾는다.
 
-    세로선이 지나는 열은 높이가 두 수준의 중간쯤으로 읽히므로 한 급변이 두세 번의 큰 차로 나뉜다.
-    붙어 있는 후보를 한 급변으로 묶고, 묶음 앞뒤 표본의 중앙값 차로 급변의 크기를 잰다.
+    세로선이 지나는 열은 두 수준의 중간쯤으로 읽혀서 한 급변이 두세 번의 큰 차로 나뉜다.
+    그래서 붙어 있는 후보를 묶고, 묶음 앞뒤 표본의 중앙값 차로 급변의 크기를 잰다.
     """
     valid = np.flatnonzero(trace.valid)
     steps = np.abs(np.diff(trace.gy[valid])) >= EDGE_STEP_MIN_DIV
@@ -66,7 +57,7 @@ def find_edges(trace: Trace) -> list[Edge]:
 
 
 def _consecutive_groups(indices: np.ndarray, max_gap: int = 1) -> list[np.ndarray]:
-    """간격이 max_gap 이하로 붙은 번호끼리 묶는다. 예: [3, 4, 5, 9, 10] → [[3, 4, 5], [9, 10]]"""
+    """예: [3, 4, 5, 9, 10] → [[3, 4, 5], [9, 10]]"""
     if len(indices) == 0:
         return []
     breaks = np.flatnonzero(np.diff(indices) > max_gap) + 1
@@ -74,7 +65,7 @@ def _consecutive_groups(indices: np.ndarray, max_gap: int = 1) -> list[np.ndarra
 
 
 def edge_periods(edges: list[Edge]) -> list[float]:
-    """같은 방향 급변 사이의 간격(칸) 목록."""
+    """같은 방향 급변 사이의 간격(칸)."""
     periods = []
     for rising in (False, True):
         positions = [e.gx for e in edges if e.rising == rising]
@@ -84,8 +75,6 @@ def edge_periods(edges: list[Edge]) -> list[float]:
 
 @dataclass
 class PeriodCheck:
-    """사진에서 잰 입력 주기와 함수발생기 설정 주기의 비교."""
-
     periods_s: list[float]
     expected_s: float
 
@@ -103,15 +92,11 @@ def check_period(edges: list[Edge], time_per_div: float, frequency_hz: float) ->
                        expected_s=1.0 / frequency_hz)
 
 
-# =====================================================================================
-# 2. 커서선
-# =====================================================================================
 def find_cursor_levels(screen: RectifiedScreen, n_cursors: int = N_CURSORS) -> list[float]:
-    """펴진 화면에서 가로 커서선의 세로 위치(gy, 칸)를 위에서부터 찾는다.
+    """가로 커서선의 세로 위치(gy, 칸)를 위에서부터 찾는다.
 
-    커서는 주황 점선이고 가운데가 과노출되어도 빨강 채널이 가장 크다(같아도 됨).
-    파형(초록이 가장 큼)은 빠진다. 사진에 따라 격자선 일부도 빨강이 근소하게 클 수 있으므로,
-    후보 선 가운데 '행별 비율의 합'이 가장 큰 n_cursors개만 커서로 본다.
+    커서는 주황 점선이라 가운데가 과노출되어도 빨강 채널이 가장 크고(같아도 됨), 파형(초록)은 빠진다.
+    사진에 따라 격자선 일부도 빨강이 근소하게 클 수 있어서, 행별 비율의 합이 가장 큰 n_cursors개만 커서로 본다.
     세로 트리거 선은 한 행에서 몇 열만 차지하므로 행별 비율에 거의 영향이 없다.
     """
     rgb = screen.rgb
@@ -132,7 +117,7 @@ def find_cursor_levels(screen: RectifiedScreen, n_cursors: int = N_CURSORS) -> l
 
 @dataclass
 class CursorCheck:
-    """사진에서 찾은 커서 전압과 오실로스코프 표시값(위에서부터 Y1, Y2)의 비교."""
+    """위에서부터 Y1, Y2."""
 
     measured_v: list[float]
     readout_v: list[float]
@@ -151,21 +136,17 @@ class CursorCheck:
 
     @property
     def delta_error_pct(self) -> float:
-        """ΔY = Y2 − Y1의 상대오차. 0 V 기준점과 무관하므로 전압 감도 검사에 알맞다."""
+        """ΔY = Y2 − Y1은 0 V 기준점과 무관하므로 전압 감도 검사에 알맞다."""
         return 100 * (self.delta_measured_v - self.delta_readout_v) / abs(self.delta_readout_v)
 
 
 def check_cursors(levels_gy: list[float], volt_of, readout_v: list[float]) -> CursorCheck:
-    """커서 높이(칸)를 전압으로 바꿔 표시값과 비교한다. 커서를 두 개 찾지 못하면 ValueError."""
     if len(levels_gy) != len(readout_v):
         raise ValueError(f"커서를 {len(readout_v)}개 찾아야 하는데 {len(levels_gy)}개를 찾았습니다")
     return CursorCheck(measured_v=[float(volt_of(g)) for g in levels_gy],
                        readout_v=sorted(readout_v, reverse=True))
 
 
-# =====================================================================================
-# 3. 기준 τ 범위
-# =====================================================================================
 @dataclass
 class ReferenceBand:
     nominal: float   # 보고서 방식 τ = R·C(공칭)
@@ -178,9 +159,9 @@ class ReferenceBand:
 
 @dataclass
 class LabReference:
-    """실측 사진의 기준 정보(data/lab/reference.json). 사진마다 R(DMM)과 커서 표시값이 있다."""
+    """data/lab/reference.json. 사진마다 R(DMM)과 커서 표시값이 있다."""
 
-    source: str                      # 자료 출처
+    source: str
     capacitance_f: float
     capacitance_tolerance: float
     source_ohm_range: tuple[float, float]
@@ -200,7 +181,7 @@ class LabReference:
                    photos=data["photos"])
 
     def band(self, photo: str) -> ReferenceBand:
-        """방전 경로의 저항은 R + 함수발생기 출력 저항이므로 τ = (R + Rs)·C 의 가능한 범위를 낸다."""
+        """방전 경로의 저항은 R + 함수발생기 출력 저항이므로 τ = (R + Rs)·C의 가능한 범위를 낸다."""
         r_ohm, c = float(self.photos[photo]["r_ohm"]), self.capacitance_f
         low = (r_ohm + self.source_ohm_range[0]) * c * (1 - self.capacitance_tolerance)
         high = (r_ohm + self.source_ohm_range[1]) * c * (1 + self.capacitance_tolerance)
@@ -212,10 +193,9 @@ class LabReference:
 
 
 def tau_with_final_voltage(seg: SegmentResult, v_final: float) -> float:
-    """같은 표본·시작점에서 최종 전압만 v_final로 고정하고 전체 곡선 최소제곱 τ를 다시 구한다.
+    """최종 전압만 v_final로 고정하고 전체 곡선 최소제곱 τ를 다시 구한다.
 
-    클램퍼는 다이오드가 꺼진 동안 출력이 0 V를 향해 지수적으로 변하므로(이론), v_final = 0을 넣으면
-    '이론 가정 τ'가 된다. 사진으로 확인한 최종 전압이 아니므로 진단값으로만 쓴다.
+    클램퍼 출력은 다이오드가 꺼진 동안 이론상 0 V를 향한다. 사진으로 확인한 최종 전압이 아니므로 진단값으로만 쓴다.
     """
     if not len(seg.samples_t):
         return math.nan
@@ -226,23 +206,17 @@ def tau_with_final_voltage(seg: SegmentResult, v_final: float) -> float:
     return fit.tau
 
 
-# =====================================================================================
-# 4. 눈금 대응점 몬테카를로
-# =====================================================================================
-def _corner_points(points: list[dict], divisions: tuple[int, int]) -> list[dict]:
-    corners = {(0, 0), (divisions[0], 0), (0, divisions[1]), (divisions[0], divisions[1])}
-    return [p for p in points if tuple(p["div"]) in corners]
-
-
 def perturbed_config(config: AnalysisConfig, sigma_px: float, rng: np.random.Generator,
                      corners_only: bool = False) -> AnalysisConfig:
-    """대응점 픽셀 위치에 표준편차 sigma_px의 가우시안 오차를 더한 설정.
+    """대응점 픽셀 위치에 표준편차 sigma_px의 가우시안 오차를 더한다.
 
-    corners_only=True이면 사람이 네 모서리만 찍은 경우를 흉내 낸다(대응점 4개).
+    corners_only=True는 사람이 네 모서리만 찍은 경우(대응점 4개)를 흉내 낸다.
     """
     points = config.control_points
     if corners_only:
-        points = _corner_points(points, config.divisions)
+        n_x, n_y = config.divisions
+        corners = {(0, 0), (n_x, 0), (0, n_y), (n_x, n_y)}
+        points = [p for p in points if tuple(p["div"]) in corners]
     noisy = [{"px": [p["px"][0] + rng.normal(0, sigma_px), p["px"][1] + rng.normal(0, sigma_px)],
               "div": p["div"]} for p in points]
     return replace(config, control_points=noisy)
@@ -250,23 +224,19 @@ def perturbed_config(config: AnalysisConfig, sigma_px: float, rng: np.random.Gen
 
 @dataclass
 class MonteCarloResult:
-    """구간 하나의 몬테카를로 결과."""
-
     tau: dict[str, np.ndarray]   # 방법 이름(METHODS) → 실행마다의 τ
     v_start: np.ndarray          # 실행마다의 시작 전압(τ가 무엇에 민감한지 볼 때 쓴다)
     chosen: list[str | None]     # 실행마다 확정에 쓴 방법(tail_fit·free_fit, 보류는 None)
-    read_runs: int               # '판독'으로 판정된 실행 수
+    read_runs: int
     n_runs: int
 
     def adopted(self, method: str) -> np.ndarray:
-        """그 방법으로 값을 확정한 실행들의 τ."""
         mask = np.array([chosen == method for chosen in self.chosen], dtype=bool)
         return self.tau["reported_tau"][mask]
 
 
 def monte_carlo(image: np.ndarray, config: AnalysisConfig, sigma_px: float, n_runs: int,
                 seed: int, corners_only: bool = False) -> dict[str, MonteCarloResult]:
-    """구간 이름 → 몬테카를로 결과. 시드를 정해 두어 같은 결과를 다시 얻을 수 있다."""
     rng = np.random.default_rng(seed)
     taus = {seg.label: {m: [] for m in METHODS} for seg in config.segments}
     starts = {seg.label: [] for seg in config.segments}

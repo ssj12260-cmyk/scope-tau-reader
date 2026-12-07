@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import math
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib
@@ -45,21 +45,9 @@ SPLIT_NOTES = {
 }
 
 
-@dataclass(frozen=True)
-class VersionStyle:
-    """그래프에서 이전·수정 규칙을 구분하는 선 모양."""
-
-    label: str
-    fmt: str             # matplotlib 선·표식 모양
-    color: str
-    marker_size: float
-    marker_fill: str     # "none"이면 속이 빈 표식
-    zorder: int
-
-
-VERSION_STYLES = {
-    "old": VersionStyle("수정 전", "o--", "#92551f", 8, "none", 3),
-    "new": VersionStyle("수정 후", "s-", "#287c62", 4, "#287c62", 2),
+VERSION_STYLES = {  # 그래프 범례 이름, 선 모양, plot 옵션
+    "old": ("수정 전", "o--", dict(color="#92551f", markersize=8, markerfacecolor="none", zorder=3)),
+    "new": ("수정 후", "s-", dict(color="#287c62", markersize=4, markerfacecolor="#287c62", zorder=2)),
 }
 
 
@@ -73,7 +61,6 @@ def boundary_specs(split: str) -> tuple[list[synth.ScreenSpec], int]:
 
 
 def evaluate_cut(screen, spec: synth.ScreenSpec, length: float) -> dict:
-    """화면을 스텝 뒤 length τ에서 자르고, 이전·수정 규칙의 판정과 오차를 한 행으로 만든다."""
     crop, actual_length = synth.truncate_screen(screen, spec, length)
     settings = analysis_config(spec, f"{spec.case_id}.png", crop.width, spec.time_per_div)
     config = AnalysisConfig.from_dict(settings, ROOT)
@@ -99,7 +86,6 @@ def evaluate_cut(screen, spec: synth.ScreenSpec, length: float) -> dict:
 
 
 def evaluate_split(split: str) -> list[dict]:
-    """세트의 원본마다 잡음 2조건 × 관측 길이 7가지를 평가한다."""
     specs, seed = boundary_specs(split)
     rows = []
     for index, spec in enumerate(specs):
@@ -124,14 +110,9 @@ def counts(rows: list[dict], version: str) -> tuple[int, int]:
     return read, unsafe
 
 
-def read_errors(rows: list[dict], version: str) -> list[float]:
-    """판독한 행의 오차(%)."""
-    return [row[f"{version}_error_pct"] for row in rows
-            if row[f"{version}_status"] == "판독" and math.isfinite(row[f"{version}_error_pct"])]
-
-
 def error_range(rows: list[dict], version: str) -> str:
-    errors = read_errors(rows, version)
+    errors = [row[f"{version}_error_pct"] for row in rows
+              if row[f"{version}_status"] == "판독" and math.isfinite(row[f"{version}_error_pct"])]
     return f"{min(errors):+.2f} ~ {max(errors):+.2f}%" if errors else "—"
 
 
@@ -140,7 +121,6 @@ def by_length(rows: list[dict], length: float) -> list[dict]:
 
 
 def summary_row(name: str, rows: list[dict]) -> str:
-    """표 한 줄: 전체 수, 그리고 이전·수정 후 각각의 판독 수, 오판독 수, 오차 범위."""
     cells = [name, str(len(rows))]
     for version in ("old", "new"):
         read, unsafe = counts(rows, version)
@@ -149,7 +129,6 @@ def summary_row(name: str, rows: list[dict]) -> str:
 
 
 def worst_read_line(rows: list[dict]) -> str:
-    """수정 후 확정값 가운데 오차가 가장 큰 조건."""
     read = [row for row in rows if row["new_status"] == "판독" and math.isfinite(row["new_error_pct"])]
     if not read:
         return "수정 후 확정한 조건이 없다."
@@ -204,13 +183,11 @@ def draw_holdout(rows: list[dict], path: Path) -> None:
     use_korean_font()
     fig, (risk, coverage) = plt.subplots(2, 1, figsize=(7.6, 5.0), sharex=True, layout="constrained")
     groups = [by_length(rows, length) for length in CUT_LENGTHS]
-    for version, style in VERSION_STYLES.items():
+    for version, (label, fmt, options) in VERSION_STYLES.items():
         outcomes = [counts(group, version) for group in groups]
-        options = dict(color=style.color, markersize=style.marker_size,
-                       markerfacecolor=style.marker_fill, zorder=style.zorder)
-        risk.plot(CUT_LENGTHS, [unsafe for _, unsafe in outcomes], style.fmt, label=style.label, **options)
+        risk.plot(CUT_LENGTHS, [unsafe for _, unsafe in outcomes], fmt, label=label, **options)
         fractions = [100 * read / len(group) for (read, _), group in zip(outcomes, groups)]
-        coverage.plot(CUT_LENGTHS, fractions, style.fmt, **options)
+        coverage.plot(CUT_LENGTHS, fractions, fmt, **options)
     risk.set_title(f"독립 원본 {HOLDOUT_COUNT}개 · 무잡음 및 1 px 흔들림 (길이당 {len(groups[0])}건)")
     risk.set_ylabel("±5% 밖 확정 (건)")
     risk.set_ylim(-1, len(groups[0]) + 1)

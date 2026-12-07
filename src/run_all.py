@@ -2,12 +2,8 @@
 
     python src/run_all.py
 
-1. 단위 시험
-2. 합성 시험 자료 생성(시드가 고정되어 있어 저장소의 data/synthetic, data/truth와 같은 파일이 다시 만들어진다)
-3. 합성 실험: 개발용 6개로 보류 임계값 확인, 최종 12개로 성공 기준 판정
-4. 실측 사진 실험: 클램퍼 출력 사진 3장
-5. 경계 조건 실험: 잘린 파형의 오판독 검사(개발용·발견용 기존 원본과, 별도 R·C 조합의 독립 검증용)
-결과는 results/ 폴더에 다시 쓰인다(summary_final.md, lab_summary.md, boundary_holdout.md 등).
+합성 자료는 시드가 고정되어 있어 저장소의 data/synthetic, data/truth와 같은 파일이 다시 만들어지고,
+결과는 results/ 폴더에 다시 쓰인다.
 """
 from __future__ import annotations
 

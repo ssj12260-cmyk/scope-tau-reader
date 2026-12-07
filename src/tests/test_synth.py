@@ -1,4 +1,3 @@
-"""정답 파형 생성기와 합성 화면 시험."""
 import unittest
 
 import numpy as np

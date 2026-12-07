@@ -20,12 +20,10 @@ PIXELS_PER_METER = 2835  # 72 DPI. 화면 표시에는 영향이 없다
 
 
 def _row_stride(width: int) -> int:
-    """한 행의 바이트 수: 너비 × 3바이트를 4의 배수로 올린 값."""
     return (width * 3 + 3) // 4 * 4
 
 
 def write_bmp24(path: str | Path, rgb: np.ndarray) -> None:
-    """(높이, 너비, 3) uint8 RGB 배열을 24비트 BMP로 저장한다."""
     rgb = np.asarray(rgb, dtype=np.uint8)
     height, width = rgb.shape[:2]
     stride = _row_stride(width)
@@ -42,7 +40,6 @@ def write_bmp24(path: str | Path, rgb: np.ndarray) -> None:
 
 
 def read_bmp24(path: str | Path) -> np.ndarray:
-    """압축하지 않은 24비트 BMP를 (높이, 너비, 3) uint8 RGB 배열로 읽는다."""
     data = Path(path).read_bytes()
     magic, _file_size, _reserved1, _reserved2, offset = FILE_HEADER.unpack_from(data, 0)
     if magic != b"BM":

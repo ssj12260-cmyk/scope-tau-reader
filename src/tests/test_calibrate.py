@@ -1,4 +1,3 @@
-"""축 보정 시험: 정규방정식, 호모그래피, 화면 펴기."""
 import unittest
 
 import numpy as np

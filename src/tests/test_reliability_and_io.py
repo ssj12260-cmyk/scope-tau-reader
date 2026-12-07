@@ -1,4 +1,3 @@
-"""판독 보류 규칙, BMP 입출력, 한 장 분석 전체 흐름 시험."""
 import json
 import math
 import tempfile

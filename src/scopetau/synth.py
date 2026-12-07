@@ -1,11 +1,7 @@
-"""정답을 아는 시험 화면 생성기 (3강 수치적분의 확장).
+"""정답을 아는 시험 화면 생성기(3강 수치적분의 확장).
 
-1. RC 회로 미분방정식 dV/dt = (Vin − V) / τ 를 4차 룽게-쿠타(RK4)로 적분해 정답 전압 배열을 만든다.
-   3강의 오일러 합(직사각형 적분)보다 정확한 방법이며, 해석해와 비교해 생성기 오차를 먼저 확인한다.
-2. 그 전압 배열을 오실로스코프 화면처럼 그린다(어두운 격자 위 3픽셀 폭 단색 선).
-
-추정 코드(trace, estimate, analysis)는 이 모듈을 쓰지 않는다.
-정답은 별도 파일(data/truth)로만 평가 코드에 전달된다.
+RC 방정식 dV/dt = (Vin − V)/τ를 RK4로 적분해 정답 전압을 만들고, 어두운 격자 위 3픽셀 선으로 그린다.
+추정 코드(trace, estimate, analysis)는 이 모듈을 쓰지 않으며, 정답은 data/truth 파일로만 평가 코드에 전달된다.
 """
 from __future__ import annotations
 
@@ -15,18 +11,16 @@ from dataclasses import asdict, dataclass
 import numpy as np
 from PIL import Image, ImageDraw
 
-# --- 화면 배치(픽셀) ---------------------------------------------------------------
-GRID_DIVISIONS = (10, 8)      # 가로 10칸 × 세로 8칸: 일반적인 오실로스코프 화면
-MARGIN_LEFT = 40              # 격자 바깥 여백
+GRID_DIVISIONS = (10, 8)      # 가로 10칸 × 세로 8칸
+MARGIN_LEFT = 40
 MARGIN_RIGHT = 30
 MARGIN_TOP = 36               # 위쪽 여백에는 감도 표시 글자가 들어간다
 MARGIN_BOTTOM = 30
 LABEL_POSITION = (MARGIN_LEFT, 10)
-TRACE_WIDTH_PX = 3.0          # 파형 선 두께
+TRACE_WIDTH_PX = 3.0
 MINOR_TICKS_PER_DIV = 5       # 가운데 축의 작은 눈금: 한 칸을 5등분
-MINOR_TICK_HALF_PX = 3        # 작은 눈금의 반 길이
+MINOR_TICK_HALF_PX = 3
 
-# --- 색(R, G, B) --------------------------------------------------------------------
 BACKGROUND_RGB = (12, 14, 18)
 GRID_RGB = (70, 74, 80)
 BORDER_RGB = (120, 124, 130)
@@ -38,35 +32,25 @@ TRACE_PALETTE = {
     "magenta": (235, 90, 220),
 }
 
-# --- 무작위 화면 설정의 범위 ----------------------------------------------------------
 E6_SERIES = (1.0, 1.5, 2.2, 3.3, 4.7, 6.8)  # 표준 저항·커패시터 값 계열
 SCALE_SERIES = (1.0, 2.0, 5.0)             # 오실로스코프 감도의 1-2-5 단계
 PX_PER_DIV_CHOICES = (50, 60, 70, 80)      # 한 칸의 픽셀 수(화면 해상도)
 STEP_DIV_RANGE = (0.8, 2.0)                # 스텝이 일어나는 가로 위치(칸)
 RISING_PROBABILITY = 2.0 / 3.0             # 충전(상승) 파형의 비율. 나머지는 방전(하강)
 SWING_RANGE_V = (2.0, 8.0)                 # 스텝 전후 전압 차
-START_VOLTAGE_RANGE_V = (-3.0, 3.0)        # 스텝 전 전압
+START_VOLTAGE_RANGE_V = (-3.0, 3.0)
 MAX_SWING_DIVS = 6.0                       # 전압 변화가 6칸 이내로 보이도록 V/div를 고른다
 OFFSET_STEPS_PER_DIV = 10                  # 맨 아래 격자선 전압을 1/10칸 단위로 맞춘다
 
-# --- 정답 파형 적분 -------------------------------------------------------------------
 RK4_SUBSTEPS_PER_COLUMN = 4   # 화면 한 열(픽셀)의 시간 간격을 4번에 나눠 적분한다
 
 
-# =====================================================================================
-# 1. 정답 파형: RK4 수치적분, 오일러 합, 해석해
-# =====================================================================================
 def rc_rate(v: float, v_in: float, tau: float) -> float:
-    """RC 회로의 전압 변화율 dV/dt = (Vin − V) / τ."""
     return (v_in - v) / tau
 
 
 def rk4_rc_response(v_start: float, v_in: float, tau: float, duration: float, step: float):
-    """계단 입력 뒤의 커패시터 전압을 RK4로 적분한다.
-
-    반환값은 (t, v) 배열이고, t는 스텝 시각을 0으로 센다.
-    한 간격마다 기울기를 네 번(시작, 가운데 두 번, 끝) 구해 가중 평균한다.
-    """
+    """반환: (t, v). t는 스텝 시각을 0으로 센다."""
     n_steps = int(round(duration / step))
     t = np.arange(n_steps + 1) * step
     v = np.empty(n_steps + 1)
@@ -81,7 +65,7 @@ def rk4_rc_response(v_start: float, v_in: float, tau: float, duration: float, st
 
 
 def euler_rc_response(v_start: float, v_in: float, tau: float, duration: float, step: float):
-    """3강의 직사각형(오일러) 합으로 같은 방정식을 적분한다. RK4와 오차를 비교하는 용도다."""
+    """3강의 직사각형(오일러) 합. RK4와 오차를 비교하는 데만 쓴다."""
     n_steps = int(round(duration / step))
     t = np.arange(n_steps + 1) * step
     v = np.empty(n_steps + 1)
@@ -92,16 +76,12 @@ def euler_rc_response(v_start: float, v_in: float, tau: float, duration: float, 
 
 
 def analytic_rc_response(t: np.ndarray, v_start: float, v_in: float, tau: float) -> np.ndarray:
-    """해석해 V(t) = Vin + (V0 − Vin)·exp(−t/τ)."""
     return v_in + (v_start - v_in) * np.exp(-np.asarray(t) / tau)
 
 
-# =====================================================================================
-# 2. 화면 설정
-# =====================================================================================
 @dataclass(frozen=True)
 class ScreenSpec:
-    """합성 화면 한 장의 설정. 정답(τ = R·C)을 담고 있으므로 평가 코드만 읽는다."""
+    """정답(τ = R·C)을 담고 있으므로 평가 코드만 읽는다."""
 
     case_id: str
     r_ohm: float
@@ -135,7 +115,7 @@ class ScreenSpec:
         return width, height
 
     def div_to_px(self, gx, gy):
-        """격자 좌표(칸)를 연속 픽셀 좌표로 바꾼다. 픽셀 (i, j)의 중심은 (i + 0.5, j + 0.5)이다."""
+        """연속 픽셀 좌표. 픽셀 (i, j)의 중심은 (i + 0.5, j + 0.5)이다."""
         u = MARGIN_LEFT + 0.5 + np.asarray(gx, dtype=float) * self.px_per_div
         v = MARGIN_TOP + 0.5 + (GRID_DIVISIONS[1] - np.asarray(gy, dtype=float)) * self.px_per_div
         return u, v
@@ -151,7 +131,7 @@ class ScreenSpec:
 
 
 def series_values(series, low_exp: int, high_exp: int) -> list[float]:
-    """계열 값에 10의 거듭제곱을 곱해 나열한다. 예: (1, 2, 5), 0~1 → 1, 2, 5, 10, 20, 50."""
+    """예: (1, 2, 5), 0~1 → 1, 2, 5, 10, 20, 50."""
     return [m * 10.0 ** e for e in range(low_exp, high_exp + 1) for m in series]
 
 
@@ -195,10 +175,7 @@ def centered_volt_at_bottom(v_start: float, v_final: float, volt_per_div: float)
 
 def random_screen_spec(case_id: str, r_ohm: float, c_farad: float, min_tau_count: float,
                        rng: np.random.Generator) -> ScreenSpec:
-    """R·C 하나에 대해 해상도, 스텝 위치, 전압, 감도, 선 색을 무작위로 정한다.
-
-    난수를 꺼내는 순서가 바뀌면 같은 시드에서도 다른 자료가 만들어지므로 순서를 유지한다.
-    """
+    """난수를 꺼내는 순서가 바뀌면 같은 시드에서도 다른 자료가 만들어지므로 순서를 유지해야 한다."""
     tau = r_ohm * c_farad
     px_per_div = int(rng.choice(list(PX_PER_DIV_CHOICES)))
     step_div = round(rng.uniform(*STEP_DIV_RANGE) * px_per_div) / px_per_div  # 픽셀 열에 맞춘다
@@ -223,19 +200,15 @@ def random_screen_spec(case_id: str, r_ohm: float, c_farad: float, min_tau_count
 def make_screen_specs(prefix: str, n: int, seed: int, tau_range=(1e-4, 1e-2),
                       min_tau_count: float = 6.0,
                       exclude_pairs: set[tuple[float, float]] = frozenset()) -> list[ScreenSpec]:
-    """τ, 시간 눈금, 전압 폭, 화면 해상도, 선 색이 서로 다른 화면 설정 n개를 만든다."""
     rng = np.random.default_rng(seed)
     pairs = choose_rc_pairs(n, tau_range, rng, exclude_pairs)
     return [random_screen_spec(f"{prefix}{k:02d}", r_ohm, c_farad, min_tau_count, rng)
             for k, (r_ohm, c_farad) in enumerate(pairs, start=1)]
 
 
-# =====================================================================================
-# 3. 정답 파형 샘플
-# =====================================================================================
 @dataclass
 class TruthWaveform:
-    """화면 왼쪽 격자선을 t = 0으로 하는 정답 시간·전압 배열(RK4)과 해석해 대비 최대 오차."""
+    """화면 왼쪽 격자선이 t = 0이다."""
 
     t: np.ndarray
     v: np.ndarray
@@ -244,7 +217,6 @@ class TruthWaveform:
 
 
 def truth_waveform(spec: ScreenSpec) -> TruthWaveform:
-    """화면 전체(10칸)의 정답 전압. 스텝 전은 V0로 일정하고, 스텝 뒤는 RK4 적분 결과다."""
     column_dt = spec.time_per_div / spec.px_per_div
     step = column_dt / RK4_SUBSTEPS_PER_COLUMN
     t_step = spec.step_div * spec.time_per_div
@@ -260,24 +232,15 @@ def truth_waveform(spec: ScreenSpec) -> TruthWaveform:
     return TruthWaveform(t=t, v=v, max_abs_error_vs_analytic=max_error, rk4_step=step)
 
 
-# =====================================================================================
-# 4. 화면 그리기
-# =====================================================================================
 def format_time_per_div(seconds: float) -> str:
-    """0.0005 → '500us'처럼 화면 위쪽에 표시할 시간 감도 문자열."""
+    """0.0005 → '500us'"""
     for unit, factor in (("s", 1.0), ("ms", 1e-3), ("us", 1e-6)):
         if seconds >= factor:
             return f"{seconds / factor:g}{unit}"
     return f"{seconds * 1e9:g}ns"
 
 
-def screen_label(spec: ScreenSpec) -> str:
-    return (f"CH {spec.volt_per_div:g}V/div    {format_time_per_div(spec.time_per_div)}/div"
-            f"    {spec.case_id}")
-
-
 def draw_grid(draw: ImageDraw.ImageDraw, spec: ScreenSpec) -> None:
-    """격자선(바깥 테두리는 더 밝게)과 가운데 축의 작은 눈금을 그린다."""
     step = spec.px_per_div
     left, top = MARGIN_LEFT, MARGIN_TOP
     grid_w, grid_h = spec.grid_size_px
@@ -304,8 +267,8 @@ def rasterize_polyline(pixels: np.ndarray, u_centers: np.ndarray, v_points: np.n
                        rgb: tuple[int, int, int], width: float) -> None:
     """열마다 하나씩 주어진 점을 직선으로 잇고, 두께 width인 선이 덮는 픽셀을 칠한다.
 
-    u_centers는 픽셀 열의 중심(정수 + 0.5)이어야 한다. 한 열이 덮는 세로 범위는
-    그 열의 왼쪽 경계·중심·오른쪽 경계에서의 선 높이 중 최소~최대에 두께의 절반을 더한 구간이다.
+    한 열이 덮는 세로 범위는 그 열의 왼쪽 경계·중심·오른쪽 경계에서의 선 높이 중 최소~최대에
+    두께의 절반을 더한 구간이다. u_centers는 픽셀 열의 중심(정수 + 0.5)이어야 한다.
     """
     height, width_px = pixels.shape[:2]
     midpoints = 0.5 * (v_points[1:] + v_points[:-1])        # 이웃한 두 열 사이 경계에서의 높이
@@ -324,13 +287,15 @@ def rasterize_polyline(pixels: np.ndarray, u_centers: np.ndarray, v_points: np.n
 
 def render_screen(spec: ScreenSpec, truth: TruthWaveform, jitter_px: float = 0.0,
                   rng: np.random.Generator | None = None) -> Image.Image:
-    """정답 파형을 화면에 그린다. jitter_px > 0이면 열마다 독립인 가우시안 세로 흔들림을 더한다(5강)."""
+    """jitter_px > 0이면 열마다 독립인 가우시안 세로 흔들림을 더한다(5강)."""
     image = Image.new("RGB", spec.image_size_px, BACKGROUND_RGB)
     draw = ImageDraw.Draw(image)
     draw_grid(draw, spec)
-    draw.text(LABEL_POSITION, screen_label(spec), fill=LABEL_RGB)
+    label = (f"CH {spec.volt_per_div:g}V/div    {format_time_per_div(spec.time_per_div)}/div"
+             f"    {spec.case_id}")
+    draw.text(LABEL_POSITION, label, fill=LABEL_RGB)
 
-    columns = np.arange(GRID_DIVISIONS[0] * spec.px_per_div + 1)  # 격자 안의 모든 픽셀 열
+    columns = np.arange(GRID_DIVISIONS[0] * spec.px_per_div + 1)
     gx = columns / spec.px_per_div
     v_columns = np.interp(gx * spec.time_per_div, truth.t, truth.v)
     u_centers, v_px = spec.div_to_px(gx, spec.volt_to_div(v_columns))
@@ -346,7 +311,7 @@ def render_screen(spec: ScreenSpec, truth: TruthWaveform, jitter_px: float = 0.0
 
 def truncate_screen(image: Image.Image, spec: ScreenSpec,
                     tau_multiple: float) -> tuple[Image.Image, float]:
-    """스텝 뒤 tau_multiple·τ 지점에서 오른쪽이 잘린 사진을 만든다. 실제로 남은 τ 배수도 돌려준다."""
+    """스텝 뒤 tau_multiple·τ 지점에서 오른쪽을 자른다. 실제로 남은 τ 배수도 돌려준다."""
     cut_div = spec.step_div + tau_multiple * spec.tau / spec.time_per_div
     u_cut, _ = spec.div_to_px(cut_div, 0.0)
     width = int(round(float(u_cut))) + 1

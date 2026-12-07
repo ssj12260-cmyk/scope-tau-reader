@@ -22,9 +22,6 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 
 
-# =====================================================================================
-# 요약표(마크다운)
-# =====================================================================================
 def criteria_section(rows: list[dict]) -> list[str]:
     lines = ["## 성공 기준", "", "| 기준 | 목표 | 측정 | 판정 |", "|---|---|---|---|"]
     for c in all_criteria(rows):
@@ -61,11 +58,7 @@ def markdown_summary(set_name: str, rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-# =====================================================================================
-# 그림
-# =====================================================================================
 def largest_rk4_step_ratio() -> float:
-    """dev·final 정답 파일 전체에서 RK4 적분 간격 / τ의 최댓값."""
     ratios = []
     for path in (ROOT / "data" / "truth").glob("*/*.json"):
         info = json.loads(path.read_text(encoding="utf-8"))
@@ -95,9 +88,6 @@ def save_final_figures(rows: list[dict], set_name: str) -> None:
     save_example_overlays(rows, set_name)
 
 
-# =====================================================================================
-# 실행
-# =====================================================================================
 def run(set_name: str) -> None:
     rows = evaluate_set(ROOT / "data" / "synthetic" / set_name, ROOT / "data" / "truth" / set_name)
     RESULTS.mkdir(exist_ok=True)

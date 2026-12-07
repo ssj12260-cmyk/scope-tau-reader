@@ -23,12 +23,10 @@ HAND_CALC_TRUNCATED_632 = 0.510      # 1τ 잘림 화면에서 63.2%법의 손�
 
 
 def rel_err_pct(estimate: float, truth: float) -> float:
-    """상대오차(%) = 100 × (추정 / 정답 − 1). 추정값이 없으면 nan."""
     return 100.0 * (estimate / truth - 1.0) if math.isfinite(estimate) else math.nan
 
 
 def load_truth(truth_dir: Path, case_id: str) -> tuple[dict, np.ndarray, np.ndarray]:
-    """정답 정보(JSON)와 정답 전압 배열(CSV)을 읽는다."""
     info = json.loads((truth_dir / f"{case_id}.json").read_text(encoding="utf-8"))
     wave = np.loadtxt(truth_dir / info["waveform_csv"], delimiter=",", skiprows=1)
     return info, wave[:, 0], wave[:, 1]
@@ -36,7 +34,6 @@ def load_truth(truth_dir: Path, case_id: str) -> tuple[dict, np.ndarray, np.ndar
 
 def trace_nrmse_pct(result: AnalysisResult, truth: dict, truth_t: np.ndarray,
                     truth_v: np.ndarray) -> float:
-    """추적선 전압과 정답 전압의 RMSE를 전압 변화폭으로 나눈 값(%)."""
     calib, trace = result.calibration, result.trace
     found = trace.valid
     t = calib.time_of(trace.gx[found])
@@ -48,7 +45,6 @@ def trace_nrmse_pct(result: AnalysisResult, truth: dict, truth_t: np.ndarray,
 
 def evaluate_case(config_path: Path, condition: str, truth: dict, truth_t: np.ndarray,
                   truth_v: np.ndarray) -> dict:
-    """화면 한 장을 분석하고 정답과 비교한 결과 한 행(CSV 한 줄)."""
     result = analyze_file(config_path)
     seg = result.segments[0]
     tau = truth["tau_s"]
@@ -76,7 +72,6 @@ def evaluate_case(config_path: Path, condition: str, truth: dict, truth_t: np.nd
 
 
 def evaluate_set(data_dir: Path, truth_dir: Path) -> list[dict]:
-    """자료 묶음(dev 또는 final)의 모든 원본 × 조건을 평가한다."""
     rows = []
     for truth_file in sorted(truth_dir.glob("*.json")):
         truth, truth_t, truth_v = load_truth(truth_dir, truth_file.stem)
@@ -87,7 +82,6 @@ def evaluate_set(data_dir: Path, truth_dir: Path) -> list[dict]:
 
 
 def write_rows(rows: list[dict], path: Path) -> None:
-    """평가 행을 CSV로 저장한다. 실수는 유효숫자 6자리로 적는다."""
     with path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
@@ -99,11 +93,10 @@ def by_condition(rows: list[dict], *conditions: str) -> list[dict]:
     return [r for r in rows if r["condition"] in conditions]
 
 
-# =====================================================================================
-# 성공 기준(계획서 5장)
-# =====================================================================================
 @dataclass
 class Criterion:
+    """계획서 5장의 성공 기준 하나에 대한 판정."""
+
     name: str
     target: str
     measured: str
@@ -159,7 +152,6 @@ def criterion_jitter(rows: list[dict]) -> Criterion:
 
 
 def timescale_changes(rows: list[dict]) -> list[dict]:
-    """같은 사진에서 시간 눈금만 1.05배로 넣었을 때 각 추정값의 변화율(%)."""
     normal = {r["case_id"]: r for r in by_condition(rows, "normal")}
     changes = []
     for r in by_condition(rows, "timescale"):

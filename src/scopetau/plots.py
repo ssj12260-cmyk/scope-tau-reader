@@ -40,23 +40,14 @@ def _spread(center: float, n: int, half_width: float = 0.15) -> np.ndarray:
     return np.full(n, center) + np.linspace(-half_width, half_width, n)
 
 
-def _case_labels(rows: list[dict]) -> tuple[list[str], list[str]]:
-    """정답 τ 오름차순의 원본 ID와 'ID\\nτ ms' 눈금 이름."""
-    ordered = sorted(rows, key=lambda r: r["tau_true_ms"])
-    ids = [r["case_id"] for r in ordered]
-    labels = [f"{r['case_id']}\n{r['tau_true_ms']:.3g} ms" for r in ordered]
-    return ids, labels
-
-
-# =====================================================================================
-# 기준 1·2: 정상·흔들림 화면의 오차
-# =====================================================================================
 def plot_normal_errors(rows: list[dict], path: Path) -> None:
-    """정상 화면과 흔들림 화면의 원본별 τ 상대오차(정답 τ 순으로 정렬)."""
+    """기준 1·2: 정상 화면과 흔들림 화면의 원본별 τ 상대오차(정답 τ 순으로 정렬)."""
     use_korean_font()
     normal = by_condition(rows, "normal")
     jitter = by_condition(rows, *JITTER_CONDITIONS)
-    ids, labels = _case_labels(normal)
+    ordered = sorted(normal, key=lambda r: r["tau_true_ms"])
+    ids = [r["case_id"] for r in ordered]
+    labels = [f"{r['case_id']}\n{r['tau_true_ms']:.3g} ms" for r in ordered]
     x = np.arange(len(ids))
 
     fig, ax = plt.subplots(figsize=(10, 4.6))
@@ -84,7 +75,7 @@ def plot_normal_errors(rows: list[dict], path: Path) -> None:
 
 
 def plot_jitter_paired(rows: list[dict], path: Path) -> None:
-    """같은 흔들림 화면에서 두 방법의 절대오차를 짝지어 비교한다(대각선 아래 = 전체 곡선법이 더 정확)."""
+    """기준 2: 같은 흔들림 화면에서 두 방법의 절대오차를 짝짓는다(대각선 아래 = 전체 곡선법이 더 정확)."""
     use_korean_font()
     jitter = by_condition(rows, *JITTER_CONDITIONS)
     s = jitter_summary(rows)
@@ -109,11 +100,8 @@ def plot_jitter_paired(rows: list[dict], path: Path) -> None:
     _save(fig, path)
 
 
-# =====================================================================================
-# 기준 3: 시간축 입력 오류
-# =====================================================================================
 def plot_timescale(rows: list[dict], path: Path) -> None:
-    """시간 눈금만 1.05배로 잘못 넣었을 때 원본별 τ 변화율."""
+    """기준 3: 시간 눈금만 1.05배로 잘못 넣었을 때 원본별 τ 변화율."""
     use_korean_font()
     order = {r["case_id"]: r["tau_true_ms"] for r in by_condition(rows, "normal")}
     changes = sorted(timescale_changes(rows), key=lambda c: order[c["case_id"]])
@@ -135,11 +123,7 @@ def plot_timescale(rows: list[dict], path: Path) -> None:
     _save(fig, path)
 
 
-# =====================================================================================
-# 기준 4: 판독 보류
-# =====================================================================================
 def _draw_outcome_bars(ax, rows: list[dict]) -> None:
-    """정상·잘린 화면의 판독/보류 건수를 쌓은 막대로 그리고, 조각마다 건수를 적는다."""
     groups = [("정상 화면", truncation_outcomes(rows, "normal")),
               ("약 1τ에서 잘린 화면", truncation_outcomes(rows, "truncated"))]
     names = [name for name, _ in groups]
@@ -162,7 +146,6 @@ def _draw_outcome_bars(ax, rows: list[dict]) -> None:
 
 
 def _draw_truncated_ratios(ax, rows: list[dict]) -> None:
-    """보류된 잘린 화면에서 각 방법의 진단값(추정 τ / 정답 τ)."""
     cut = by_condition(rows, "truncated")
     methods = ("632", "fit", "loglin", "free")
     for k, method in enumerate(methods):
@@ -181,7 +164,7 @@ def _draw_truncated_ratios(ax, rows: list[dict]) -> None:
 
 
 def plot_truncation(rows: list[dict], path: Path) -> None:
-    """(왼쪽) 정상·잘린 화면의 판독/보류 건수, (오른쪽) 보류된 잘린 화면에서 각 방법의 진단값."""
+    """기준 4: (왼쪽) 정상·잘린 화면의 판독/보류 건수, (오른쪽) 보류된 잘린 화면에서 각 방법의 진단값."""
     use_korean_font()
     fig, (ax_left, ax_right) = plt.subplots(1, 2, figsize=(10.5, 4.2),
                                             gridspec_kw={"width_ratios": [1, 1.4]})
@@ -218,9 +201,6 @@ def plot_settle_dev(rows: list[dict], threshold: float, path: Path) -> None:
     _save(fig, path)
 
 
-# =====================================================================================
-# 생성기 검증과 방법 요약
-# =====================================================================================
 def plot_generator_error(path: Path, largest_used_ratio: float) -> None:
     """3강 수치적분 확장: 같은 RC 방정식을 오일러 합과 RK4로 풀었을 때 dt별 최대 오차.
 

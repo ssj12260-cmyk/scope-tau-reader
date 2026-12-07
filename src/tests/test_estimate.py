@@ -1,4 +1,3 @@
-"""τ 추정 시험: 정확한 곡선, 손계산 대조, 황금분할 탐색."""
 import math
 import unittest
 
