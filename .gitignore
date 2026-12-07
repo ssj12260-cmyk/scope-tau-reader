@@ -6,3 +6,5 @@ video/*.mp4
 # 제출용 zip은 저장소 밖으로 만든다.
 *.zip
 results/demo/
+# 제출 ZIP에서 오프라인으로 Git 이력을 확인하는 사본
+etc/development.bundle
