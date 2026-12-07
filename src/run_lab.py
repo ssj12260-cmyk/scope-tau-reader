@@ -1,12 +1,13 @@
 """실측 사진 실험: 클램퍼 출력 사진 3장(R ≈ 100 Ω, 1 kΩ, 100 kΩ)을 분석하고, 정답 없이 결과를 검사한다.
 
-    python src/run_lab.py          (저장소 맨 위 폴더에서, 약 1분)
+    python src/run_lab.py          (저장소 맨 위 폴더에서, 약 3분: 대부분 몬테카를로 300회 분석)
 
 1. 사진마다 분석(축 보정 → 펴기 → 추적 → 구간별 τ와 판독/보류)하고 오버레이 그림을 저장한다.
 2. 축 보정 독립 검사: 사각파 주기(함수발생기 1 kHz → 1 ms), 커서 Y1·Y2·ΔY(오실로스코프 표시값).
 3. τ를 기준 범위(R: DMM 측정값, C: 공칭 ± 허용오차, 발생기 출력 저항 0~50 Ω)와 비교한다.
 4. 최종 전압 가정의 영향: 끝부분 중앙값(기본) / Vf 동시 추정 / 이론값 0 V.
-5. 눈금 대응점 몬테카를로(5강): 교차점 99개를 σ = 1 px, 네 모서리만 σ = 2 px로 흔든다.
+5. 눈금 대응점 몬테카를로(5강): 교차점 99개를 σ = 1 px, 네 모서리만 σ = 2 px로 흔들고,
+   시행마다 판독 여부와 확정에 쓴 방법(고정 종점·자유 종점)을 기록한다.
 """
 from __future__ import annotations
 
@@ -59,6 +60,15 @@ METHOD_ROWS = (("tau_632", "63.2% 판독법"), ("tau_loglin", "로그 직선"),
                ("theory", "이론 Vf = 0 V"))
 SEGMENT_GAP_ROWS = 0.6           # 그래프에서 구간 사이 여백(행 단위)
 AXIS_DECADES_AROUND_BAND = 1.3   # 그래프 가로축: 기준 범위 양옆으로 10^1.3 ≈ 20배까지
+
+# 확정에 쓴 방법(reliability.select_tau). 합성 실험 그래프처럼 고정 종점(전체 곡선)은 파랑, 자유 종점
+# (Vf 동시 추정)은 보라 계열로 하되, 색각 이상에서도 구분되도록 밝기 차이를 크게 둔 두 색을 쓴다
+# (OKLab 거리: 정상 20, 적·녹·청색맹 시뮬레이션 14 이상). 고정 종점에는 빗금도 더한다.
+ADOPTED_METHODS = ("free_fit", "tail_fit")   # 히스토그램에 아래부터 쌓는 순서
+METHOD_NAMES = {"tail_fit": "고정 종점", "free_fit": "자유 종점"}
+METHOD_COLORS = {"tail_fit": "#1864ab", "free_fit": "#9775fa"}
+METHOD_HATCHES = {"tail_fit": "///", "free_fit": ""}
+MC_HIST_BINS = 15
 
 
 @dataclass(frozen=True)
@@ -191,6 +201,8 @@ def segment_rows(reports: list[PhotoReport]) -> list[dict]:
                 row[f"mc_{cond.key}_free_mean_us"] = _us(free_mean)
                 row[f"mc_{cond.key}_free_sd_us"] = _us(free_sd)
                 row[f"mc_{cond.key}_read_fraction"] = f"{mc.read_runs / mc.n_runs:.2f}"
+                for method in ADOPTED_METHODS:
+                    row[f"mc_{cond.key}_{method}_runs"] = len(mc.adopted(method))
             rows.append(row)
     return rows
 
@@ -310,14 +322,22 @@ def plot_tau_vs_reference(reports: list[PhotoReport], path: Path) -> None:
 
 
 def plot_monte_carlo(rep: PhotoReport, seg: SegmentResult, path: Path) -> None:
-    """확정된 τ의 분포. 각 조건에서 보류한 시행은 히스토그램에서 제외한다."""
+    """확정된 τ의 분포를 채택 방법별로 쌓아 그린다. 각 조건에서 보류한 시행은 뺀다."""
     use_korean_font()
     fig, axes = plt.subplots(len(MC_CONDITIONS), 1, figsize=(7.5, 4.6), sharex=True)
     for ax, cond in zip(axes, MC_CONDITIONS):
         mc = rep.monte_carlo[cond.key][seg.label]
-        values = mc.tau["reported_tau"][np.isfinite(mc.tau["reported_tau"])]
+        groups = [mc.adopted(method) * 1e6 for method in ADOPTED_METHODS]
+        bins = np.histogram_bin_edges(np.concatenate(groups), bins=MC_HIST_BINS)
         mean, sd = mc_stats(mc, "reported_tau")
-        ax.hist(values * 1e6, bins=15, color=READ_COLOR, edgecolor="white", linewidth=1.0)
+        _, _, bars = ax.hist(groups, bins=bins, stacked=True, edgecolor="white", linewidth=1.0,
+                             color=[METHOD_COLORS[m] for m in ADOPTED_METHODS],
+                             label=[f"{METHOD_NAMES[m]} 채택 {len(g)}회"
+                                    for m, g in zip(ADOPTED_METHODS, groups)])
+        for method, bar_group in zip(ADOPTED_METHODS, bars):
+            for bar in bar_group:
+                bar.set_hatch(METHOD_HATCHES[method])
+        ax.legend(loc="upper left", fontsize=8, frameon=False)
         ax.axvline(seg.reported_tau * 1e6, color=TEXT_COLOR, ls="--", lw=1.0)
         ax.set_ylabel("실행 수")
         ax.set_title(f"{cond.name}: 평균 {mean * 1e6:.1f} µs, 표준편차 {sd * 1e6:.2f} µs "
@@ -433,19 +453,34 @@ def final_voltage_section(reports: list[PhotoReport]) -> list[str]:
 
 def monte_carlo_section(reports: list[PhotoReport]) -> list[str]:
     lines = [f"## 4. 눈금 대응점 몬테카를로({MC_RUNS}회, 시드 {MC_SEED})", "",
-             "| 구간 | 조건 | 판독 횟수 | 확정 τ (판독한 시행) | 고정 종점 (전체 시행) | 자유 종점 (전체 시행) |",
-             "|---|---|---|---|---|---|"]
+             "| 구간 | 조건 | 판독 횟수 | 채택(고정/자유) | 확정 τ (판독한 시행) | 고정 종점 (전체 시행) | "
+             "자유 종점 (전체 시행) |",
+             "|---|---|---|---|---|---|---|"]
     for rep in reports:
         for seg in rep.result.segments:
             for cond in MC_CONDITIONS:
                 mc = rep.monte_carlo[cond.key][seg.label]
+                adopted = (f"{len(mc.adopted('tail_fit'))}/{len(mc.adopted('free_fit'))}"
+                           if mc.read_runs else "—")
                 reported = _mean_sd_cell(*mc_stats(mc, "reported_tau"))
                 cells = [_mean_sd_cell(*mc_stats_if_read(seg, mc, method))
                          for method in ("tau_fit", "tau_free")]
-                lines.append(f"| {seg.label} | {cond.name} | {mc.read_runs}/{mc.n_runs} | "
+                lines.append(f"| {seg.label} | {cond.name} | {mc.read_runs}/{mc.n_runs} | {adopted} | "
                              f"{reported} | {cells[0]} | {cells[1]} |")
     lines += ["", "- 보류 구간은 판독 횟수만 본다(진단값은 수십 자릿수까지 흩어져 평균이 의미 없다).",
-              "- 판독 횟수: 대응점을 흔들어도 판정이 바뀌지 않는지(판정의 안정성)를 보여 준다."]
+              "- 판독 횟수: 대응점을 흔들어도 판정이 바뀌지 않는지(판정의 안정성)를 보여 준다.",
+              "- 채택(고정/자유): 판독한 시행 중 고정 종점과 자유 종점으로 확정한 횟수. 두 적합의 차이가 "
+              f"채택 경계({DEFAULT_RULES.tau_agreement_limit:.0%}) 부근이면 흔들림에 따라 채택 방법이 바뀌어 "
+              "확정 τ가 두 묶음으로 갈리고, 확정 τ의 표준편차에도 이 전환이 들어간다."]
+    for rep in reports:
+        for seg in rep.read_segments():
+            gap = abs(seg.tau_fit / seg.tau_free - 1)
+            lines.append(f"- {seg.label}: 흔들기 전 두 적합의 차이 {gap:.1%}"
+                         f"(채택 경계 {DEFAULT_RULES.tau_agreement_limit:.0%})")
+            for cond in MC_CONDITIONS:
+                mc = rep.monte_carlo[cond.key][seg.label]
+                lines.append(f"  - {cond.name}: {_adopted_summary(mc)} · 확정 τ 제곱합 중 "
+                             f"채택 방법 사이의 차이 몫 {switching_share(mc):.0%}")
     for rep in reports:
         for seg in rep.read_segments():
             for cond in MC_CONDITIONS:
@@ -455,6 +490,31 @@ def monte_carlo_section(reports: list[PhotoReport]) -> list[str]:
                              f" ~ {mc.v_start.max():.3f} V, 시작 전압과 τ(전체 곡선)의 상관계수 {corr:.2f}")
     lines.append("")
     return lines
+
+
+def _adopted_summary(mc: MonteCarloResult) -> str:
+    """'자유 종점 47회 130.1 µs ± 0.52 µs, 고정 종점 3회 124.7 µs ± …' 형식의 방법별 요약."""
+    parts = []
+    for method in ADOPTED_METHODS:
+        values = mc.adopted(method)
+        if len(values) == 0:
+            continue
+        spread = f" ± {fmt_tau(float(np.std(values, ddof=1)))}" if len(values) > 1 else ""
+        parts.append(f"{METHOD_NAMES[method]} {len(values)}회 {fmt_tau(float(np.mean(values)))}{spread}")
+    return ", ".join(parts) if parts else "판독한 시행 없음"
+
+
+def switching_share(mc: MonteCarloResult) -> float:
+    """확정 τ의 제곱합 가운데 채택 방법 사이의 차이(집단 간 제곱합)가 차지하는 비율.
+
+    1에 가까우면 확정 τ의 흩어짐이 주로 고정 종점·자유 종점 사이를 오간 데서 나온 것이고,
+    0에 가까우면 같은 방법 안에서 좌표 오차가 τ를 흔든 것이다.
+    """
+    values = mc.tau["reported_tau"][np.isfinite(mc.tau["reported_tau"])]
+    total = float(np.sum((values - values.mean()) ** 2)) if len(values) else 0.0
+    groups = [mc.adopted(method) for method in ADOPTED_METHODS]
+    within = sum(float(np.sum((g - g.mean()) ** 2)) for g in groups if len(g))
+    return 1 - within / total if total > 0 else math.nan
 
 
 def _mean_sd_cell(mean: float, sd: float) -> str:

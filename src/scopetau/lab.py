@@ -254,8 +254,14 @@ class MonteCarloResult:
 
     tau: dict[str, np.ndarray]   # 방법 이름(METHODS) → 실행마다의 τ
     v_start: np.ndarray          # 실행마다의 시작 전압(τ가 무엇에 민감한지 볼 때 쓴다)
+    chosen: list[str | None]     # 실행마다 확정에 쓴 방법(tail_fit·free_fit, 보류는 None)
     read_runs: int               # '판독'으로 판정된 실행 수
     n_runs: int
+
+    def adopted(self, method: str) -> np.ndarray:
+        """그 방법으로 값을 확정한 실행들의 τ."""
+        mask = np.array([chosen == method for chosen in self.chosen], dtype=bool)
+        return self.tau["reported_tau"][mask]
 
 
 def monte_carlo(image: np.ndarray, config: AnalysisConfig, sigma_px: float, n_runs: int,
@@ -264,15 +270,17 @@ def monte_carlo(image: np.ndarray, config: AnalysisConfig, sigma_px: float, n_ru
     rng = np.random.default_rng(seed)
     taus = {seg.label: {m: [] for m in METHODS} for seg in config.segments}
     starts = {seg.label: [] for seg in config.segments}
+    chosen = {seg.label: [] for seg in config.segments}
     reads = {seg.label: 0 for seg in config.segments}
     for _ in range(n_runs):
         result = analyze(image, perturbed_config(config, sigma_px, rng, corners_only))
         for seg in result.segments:
             reads[seg.label] += seg.status == STATUS_READ
             starts[seg.label].append(seg.v_start)
+            chosen[seg.label].append(seg.reported_method)
             for method in METHODS:
                 taus[seg.label][method].append(getattr(seg, method))
     return {label: MonteCarloResult(tau={m: np.array(v) for m, v in methods.items()},
-                                    v_start=np.array(starts[label]), read_runs=reads[label],
-                                    n_runs=n_runs)
+                                    v_start=np.array(starts[label]), chosen=chosen[label],
+                                    read_runs=reads[label], n_runs=n_runs)
             for label, methods in taus.items()}

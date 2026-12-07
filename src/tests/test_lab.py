@@ -1,15 +1,18 @@
-"""실측 사진용 기능 시험: 과노출 파형 색, 0 V 기준점, 격자 교차점 찾기, 급변·커서 검사, 기준 범위."""
+"""실측 사진용 기능 시험: 과노출 파형 색, 0 V 기준점, 격자 교차점 찾기, 급변·커서 검사, 기준 범위,
+몬테카를로의 시행별 채택 방법 기록."""
 import math
 import unittest
 import warnings
+from pathlib import Path
 
 import numpy as np
 
-from scopetau import estimate
+from scopetau import estimate, synth
 from scopetau.analysis import AnalysisConfig, SegmentSpec, _jump_start_column, calibrate_config
 from scopetau.calibrate import apply_homography, fit_homography
 from scopetau.gridfind import refine_grid
-from scopetau.lab import LabReference, check_cursors, edge_periods, find_edges
+from scopetau.lab import (LabReference, MonteCarloResult, check_cursors, edge_periods, find_edges,
+                          monte_carlo)
 from scopetau.trace import Trace, TraceColor, dominant_channel_mask, trace_mask
 
 DIVISIONS = (10, 8)
@@ -138,6 +141,33 @@ class LabCheckTest(unittest.TestCase):
             loglin = estimate.tau_by_log_linear(t, v, 0.0, -7.8, -7.8)
         self.assertTrue(math.isnan(crossing.tau))
         self.assertTrue(math.isnan(loglin))
+
+
+class MonteCarloTest(unittest.TestCase):
+    def test_adopted_splits_reported_tau_by_method(self):
+        mc = MonteCarloResult(tau={"reported_tau": np.array([1.0, np.nan, 2.0, 3.0])},
+                              v_start=np.zeros(4), chosen=["tail_fit", None, "free_fit", "free_fit"],
+                              read_runs=3, n_runs=4)
+        np.testing.assert_array_equal(mc.adopted("tail_fit"), [1.0])
+        np.testing.assert_array_equal(mc.adopted("free_fit"), [2.0, 3.0])
+
+    def test_records_adopted_method_of_every_run(self):
+        spec = synth.make_screen_specs("P", 1, seed=21)[0]
+        image = synth.render_screen(spec, synth.truth_waveform(spec))
+        config = AnalysisConfig.from_dict({
+            "image": "unused.png",
+            "grid": {"divisions": list(DIVISIONS),
+                     "control_points": synth.grid_control_points(spec, image.width)},
+            "scale": {"time_per_div": spec.time_per_div, "volt_per_div": spec.volt_per_div,
+                      "time_at_left": 0.0, "volt_at_bottom": spec.volt_at_bottom},
+            "trace": {"color": list(spec.trace_rgb)},
+            "segments": [{"label": "스텝", "mode": "step", "start_div": spec.step_div}],
+        }, Path("."))
+        result = monte_carlo(np.asarray(image), config, sigma_px=0.5, n_runs=2, seed=7)["스텝"]
+        self.assertEqual(len(result.chosen), 2)
+        self.assertEqual(result.read_runs, sum(method is not None for method in result.chosen))
+        self.assertEqual(len(result.adopted("tail_fit")) + len(result.adopted("free_fit")),
+                         result.read_runs)
 
 
 if __name__ == "__main__":
