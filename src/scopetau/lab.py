@@ -29,7 +29,7 @@ LEVEL_SAMPLES = 3           # 급변 앞뒤 높이를 잴 때 쓰는 표본 수
 CURSOR_MIN_BRIGHTNESS = 150.0
 CURSOR_MIN_COVERAGE = 0.08  # 한 행에서 커서 색 픽셀의 비율이 이 이상이면 커서선 후보
 N_CURSORS = 2               # 커서 Y1, Y2
-METHODS = ("tau_632", "tau_loglin", "tau_fit", "tau_free")
+METHODS = ("tau_632", "tau_loglin", "tau_fit", "tau_free", "reported_tau")
 
 
 # =====================================================================================
@@ -217,6 +217,8 @@ def tau_with_final_voltage(seg: SegmentResult, v_final: float) -> float:
     클램퍼는 다이오드가 꺼진 동안 출력이 0 V를 향해 지수적으로 변하므로(이론), v_final = 0을 넣으면
     '이론 가정 τ'가 된다. 사진으로 확인한 최종 전압이 아니므로 진단값으로만 쓴다.
     """
+    if not len(seg.samples_t):
+        return math.nan
     initial = estimate.tau_by_log_linear(seg.samples_t, seg.samples_v, seg.t_start, seg.v_start,
                                          v_final)
     fit = estimate.tau_by_curve_fit(seg.samples_t, seg.samples_v, seg.t_start, seg.v_start,

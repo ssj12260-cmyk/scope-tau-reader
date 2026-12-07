@@ -57,6 +57,8 @@ def evaluate_case(config_path: Path, condition: str, truth: dict, truth_t: np.nd
         "px_per_tau": truth["px_per_tau"], "swing_px": truth["swing_px"],
         "trace": truth["trace_name"], "input_time_per_div_ms": result.config.time_per_div * 1e3,
         "status": seg.status, "reasons": " / ".join(seg.reasons),
+        "reported_tau_ms": seg.reported_tau * 1e3, "reported_method": seg.reported_method,
+        "err_reported_pct": rel_err_pct(seg.reported_tau, tau),
         "tau_632_ms": seg.tau_632 * 1e3, "tau_fit_ms": seg.tau_fit * 1e3,
         "tau_loglin_ms": seg.tau_loglin * 1e3, "tau_free_ms": seg.tau_free * 1e3,
         "err_632_pct": rel_err_pct(seg.tau_632, tau), "err_fit_pct": rel_err_pct(seg.tau_fit, tau),
@@ -180,12 +182,12 @@ def criterion_timescale(rows: list[dict]) -> Criterion:
 
 
 def truncation_outcomes(rows: list[dict], condition: str) -> dict:
-    """보류 / 판독·허용오차 이내 / 판독·허용오차 밖 건수(전체 곡선법 기준)."""
+    """보류 / 판독·허용오차 이내 / 판독·허용오차 밖 건수(프로그램이 실제로 확정한 τ 기준)."""
     group = by_condition(rows, condition)
     read = [r for r in group if r["status"] == "판독"]
+    within = sum(abs(r["err_reported_pct"]) <= TOLERANCE_PCT for r in read)
     return {"n": len(group), "held": len(group) - len(read),
-            "read_within": sum(abs(r["err_fit_pct"]) <= TOLERANCE_PCT for r in read),
-            "read_outside": sum(abs(r["err_fit_pct"]) > TOLERANCE_PCT for r in read)}
+            "read_within": within, "read_outside": len(read) - within}
 
 
 def criterion_truncation(rows: list[dict]) -> Criterion:

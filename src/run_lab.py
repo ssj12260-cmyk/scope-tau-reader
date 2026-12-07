@@ -169,6 +169,9 @@ def segment_rows(reports: list[PhotoReport]) -> list[dict]:
                 "settle_rel_diff_pct": f"{seg.settle_rel_diff * 100:.2f}",
                 "v_start_v": f"{seg.v_start:.3f}", "v_final_tail_v": f"{seg.v_final:.3f}",
                 "v_final_free_v": f"{seg.v_final_free:.3f}",
+                "reported_tau_us": _us(seg.reported_tau), "reported_method": seg.reported_method,
+                "tau_prefix_us": _us(seg.tau_prefix),
+                "reported_in_band": rep.band.contains(seg.reported_tau) if seg.is_read else "",
                 "tau_632_us": _us(seg.tau_632), "tau_loglin_us": _us(seg.tau_loglin),
                 "tau_fit_us": _us(seg.tau_fit), "tau_free_us": _us(seg.tau_free),
                 "tau_theory_vf0_us": _us(rep.theory_tau[seg.label]),
@@ -178,6 +181,9 @@ def segment_rows(reports: list[PhotoReport]) -> list[dict]:
             }
             for cond in MC_CONDITIONS:
                 mc = rep.monte_carlo[cond.key][seg.label]
+                reported_mean, reported_sd = mc_stats(mc, "reported_tau")
+                row[f"mc_{cond.key}_reported_mean_us"] = _us(reported_mean)
+                row[f"mc_{cond.key}_reported_sd_us"] = _us(reported_sd)
                 mean, sd = mc_stats_if_read(seg, mc)
                 free_mean, free_sd = mc_stats_if_read(seg, mc, "tau_free")
                 row[f"mc_{cond.key}_fit_mean_us"] = _us(mean)
@@ -231,7 +237,8 @@ def _panel_rows(rep: PhotoReport) -> list[_PanelRow]:
     for seg in rep.result.segments:
         for method, method_name in METHOD_ROWS:
             tau = rep.theory_tau[seg.label] if method == "theory" else getattr(seg, method)
-            diagnostic = seg.status != STATUS_READ or method == "theory"
+            selected = {"tail_fit": "tau_fit", "free_fit": "tau_free"}.get(seg.reported_method)
+            diagnostic = method != selected
             rows.append(_PanelRow(f"{seg.label} · {method_name}", method, tau, diagnostic))
     return rows
 
@@ -288,7 +295,7 @@ def plot_tau_vs_reference(reports: list[PhotoReport], path: Path) -> None:
         "기준 범위: R·C·0.9 ~ (R+50 Ω)·C·1.1": plt.Rectangle((0, 0), 1, 1, color=BAND_COLOR),
         "공칭 R·C (R: DMM, C = 1 µF)": plt.Line2D([], [], color=TEXT_COLOR, lw=0.8, ls="--"),
         "판독값": plt.Line2D([], [], marker="o", ls="none", color=READ_COLOR, ms=7),
-        "보류 구간의 진단값": plt.Line2D([], [], marker="o", ls="none", color=HOLD_COLOR,
+        "비교용 추정값": plt.Line2D([], [], marker="o", ls="none", color=HOLD_COLOR,
                                     mfc="white", ms=7, mew=1.5),
         "이론 가정(Vf = 0 V) 진단값": plt.Line2D([], [], marker="D", ls="none", color=HOLD_COLOR,
                                            mfc="white", ms=6, mew=1.5),
@@ -303,22 +310,22 @@ def plot_tau_vs_reference(reports: list[PhotoReport], path: Path) -> None:
 
 
 def plot_monte_carlo(rep: PhotoReport, seg: SegmentResult, path: Path) -> None:
-    """판독 구간 하나의 τ(전체 곡선) 분포: 대응점 조건마다 한 줄. 점선은 흔들기 전 값."""
+    """확정된 τ의 분포. 각 조건에서 보류한 시행은 히스토그램에서 제외한다."""
     use_korean_font()
     fig, axes = plt.subplots(len(MC_CONDITIONS), 1, figsize=(7.5, 4.6), sharex=True)
     for ax, cond in zip(axes, MC_CONDITIONS):
         mc = rep.monte_carlo[cond.key][seg.label]
-        values = mc.tau["tau_fit"][np.isfinite(mc.tau["tau_fit"])]
-        mean, sd = mc_stats(mc)
+        values = mc.tau["reported_tau"][np.isfinite(mc.tau["reported_tau"])]
+        mean, sd = mc_stats(mc, "reported_tau")
         ax.hist(values * 1e6, bins=15, color=READ_COLOR, edgecolor="white", linewidth=1.0)
-        ax.axvline(seg.tau_fit * 1e6, color=TEXT_COLOR, ls="--", lw=1.0)
+        ax.axvline(seg.reported_tau * 1e6, color=TEXT_COLOR, ls="--", lw=1.0)
         ax.set_ylabel("실행 수")
         ax.set_title(f"{cond.name}: 평균 {mean * 1e6:.1f} µs, 표준편차 {sd * 1e6:.2f} µs "
                      f"({sd / mean:.1%}), 판독 {mc.read_runs}/{mc.n_runs}회",
                      fontsize=9, loc="left")
         ax.grid(True, axis="x", lw=0.4, color=GRID_COLOR)
-    axes[-1].set_xlabel(f"{seg.label}의 τ (전체 곡선 최소제곱, µs) · "
-                        f"점선: 흔들기 전 {seg.tau_fit * 1e6:.1f} µs")
+    axes[-1].set_xlabel(f"{seg.label}의 확정 시정수 (µs) · "
+                        f"점선: 흔들기 전 {seg.reported_tau * 1e6:.1f} µs")
     fig.suptitle(f"눈금 대응점 몬테카를로 {MC_RUNS}회 × {len(MC_CONDITIONS)}조건 (시드 {MC_SEED})",
                  fontsize=10)
     fig.tight_layout()
@@ -338,7 +345,7 @@ def fmt_tau(seconds: float) -> str:
 def criteria_section(reports: list[PhotoReport]) -> list[str]:
     segments = [(rep, seg) for rep in reports for seg in rep.result.segments]
     read = [(rep, seg) for rep in reports for seg in rep.read_segments()]
-    in_band = sum(rep.band.contains(seg.tau_fit) for rep, seg in read)
+    in_band = sum(rep.band.contains(seg.reported_tau) for rep, seg in read)
     decided = [(rep, seg) for rep, seg in segments
                if expected_status(seg, rep.band) != NO_EXPECTATION]
     agree = sum(seg.status == expected_status(seg, rep.band) for rep, seg in decided)
@@ -349,7 +356,7 @@ def criteria_section(reports: list[PhotoReport]) -> list[str]:
         return "충족" if ok else "미충족"
 
     return ["## 판정(계획서의 실측 사진 기준)", "",
-            f"- 판독한 구간의 τ(전체 곡선)가 기준 범위 안: {in_band}/{len(read)} → "
+            f"- 확정한 τ가 기준 범위 안: {in_band}/{len(read)} → "
             f"{verdict(len(read) > 0 and in_band == len(read))}",
             f"- 판독/보류 판정이 이론 기대와 일치: {agree}/{len(decided)} → "
             f"{verdict(agree == len(decided))}",
@@ -384,20 +391,20 @@ def axis_section(reports: list[PhotoReport]) -> list[str]:
 
 def tau_section(reports: list[PhotoReport]) -> list[str]:
     lines = ["## 2. 구간별 τ와 기준 범위", "",
-             "| 사진 | 구간 | 판정(기대) | 보인 길이 | τ 63.2% | τ 전체 곡선 | τ Vf 동시 | "
+             "| 사진 | 구간 | 판정(기대) | 보인 길이 | 확정 τ | τ 63.2% | τ 고정 종점 | τ 자유 종점 | "
              "τ 이론(Vf = 0 V) | 기준 범위 | 범위 안 |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for rep in reports:
         band = rep.band
         for seg in rep.result.segments:
-            mark = "" if seg.status == STATUS_READ else " (진단)"
+            band_check = ("예" if band.contains(seg.reported_tau) else "아니오") if seg.is_read else "—"
             lines.append(
                 f"| {rep.name} | {seg.label} | {seg.status} ({expected_status(seg, band)}) | "
-                f"{visible_tau_count(seg, band):.2g}τ | {fmt_tau(seg.tau_632)}{mark} | "
-                f"{fmt_tau(seg.tau_fit)}{mark} | {fmt_tau(seg.tau_free)}{mark} | "
+                f"{visible_tau_count(seg, band):.2g}τ | {fmt_tau(seg.reported_tau)} | {fmt_tau(seg.tau_632)} | "
+                f"{fmt_tau(seg.tau_fit)} | {fmt_tau(seg.tau_free)} | "
                 f"{fmt_tau(rep.theory_tau[seg.label])} (진단) | "
                 f"{fmt_tau(band.low)} ~ {fmt_tau(band.high)} | "
-                f"{'예' if band.contains(seg.tau_fit) else '아니오'} |")
+                f"{band_check} |")
     lines += ["",
               f"- 보인 길이: 구간 길이 ÷ 공칭 τ(R·C). 기대 판정은 {EXPECT_HOLD_BELOW_TAU:g}τ 미만이거나 "
               f"변화가 {DEFAULT_RULES.min_change_div:g}칸 미만이면 보류, "
@@ -418,23 +425,25 @@ def final_voltage_section(reports: list[PhotoReport]) -> list[str]:
             lines.append(f"- {seg.label}: 끝부분 중앙값 Vf = {seg.v_final:.3f} V → "
                          f"τ = {fmt_tau(seg.tau_fit)} / Vf 동시 추정 = {seg.v_final_free:.3f} V → "
                          f"τ = {fmt_tau(seg.tau_free)} / 이론값 Vf = 0 V → "
-                         f"τ = {fmt_tau(rep.theory_tau[seg.label])}")
+                         f"τ = {fmt_tau(rep.theory_tau[seg.label])}. 확정값 {fmt_tau(seg.reported_tau)} "
+                         f"({seg.reported_method}), 앞 80% 재적합 {fmt_tau(seg.tau_prefix)}.")
     lines.append("")
     return lines
 
 
 def monte_carlo_section(reports: list[PhotoReport]) -> list[str]:
     lines = [f"## 4. 눈금 대응점 몬테카를로({MC_RUNS}회, 시드 {MC_SEED})", "",
-             "| 구간 | 조건 | 판독 횟수 | τ 전체 곡선: 평균 ± 표준편차 | τ Vf 동시 추정: 평균 ± 표준편차 |",
-             "|---|---|---|---|---|"]
+             "| 구간 | 조건 | 판독 횟수 | 확정 τ (판독한 시행) | 고정 종점 (전체 시행) | 자유 종점 (전체 시행) |",
+             "|---|---|---|---|---|---|"]
     for rep in reports:
         for seg in rep.result.segments:
             for cond in MC_CONDITIONS:
                 mc = rep.monte_carlo[cond.key][seg.label]
+                reported = _mean_sd_cell(*mc_stats(mc, "reported_tau"))
                 cells = [_mean_sd_cell(*mc_stats_if_read(seg, mc, method))
                          for method in ("tau_fit", "tau_free")]
                 lines.append(f"| {seg.label} | {cond.name} | {mc.read_runs}/{mc.n_runs} | "
-                             f"{cells[0]} | {cells[1]} |")
+                             f"{reported} | {cells[0]} | {cells[1]} |")
     lines += ["", "- 보류 구간은 판독 횟수만 본다(진단값은 수십 자릿수까지 흩어져 평균이 의미 없다).",
               "- 판독 횟수: 대응점을 흔들어도 판정이 바뀌지 않는지(판정의 안정성)를 보여 준다."]
     for rep in reports:
@@ -482,7 +491,7 @@ def main() -> None:
         save_photo_outputs(image, report)
         reports.append(report)
         for seg in report.result.segments:
-            print(f"[{name}] {seg.label}: {seg.status}, τ(전체 곡선) = {fmt_tau(seg.tau_fit)}, "
+            print(f"[{name}] {seg.label}: {seg.status}, 확정 τ = {fmt_tau(seg.reported_tau)}, "
                   f"기준 범위 {fmt_tau(report.band.low)} ~ {fmt_tau(report.band.high)}")
 
     RESULTS_DIR.mkdir(exist_ok=True)
