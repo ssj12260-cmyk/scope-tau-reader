@@ -1,4 +1,4 @@
-"""처음부터 끝까지 한 번에 재현한다(저장소 맨 위 폴더에서, 약 3분).
+"""저장소 맨 위 폴더에서 입력 생성, 분석 및 검증을 한 번에 재현한다.
 
     python src/run_all.py
 
@@ -6,7 +6,8 @@
 2. 합성 시험 자료 생성(시드가 고정되어 있어 저장소의 data/synthetic, data/truth와 같은 파일이 다시 만들어진다)
 3. 합성 실험: 개발용 6개로 보류 임계값 확인, 최종 12개로 성공 기준 판정
 4. 실측 사진 실험: 클램퍼 출력 사진 3장
-결과는 results/ 폴더에 다시 쓰인다(summary_final.md, lab_summary.md 등).
+5. 경계 조건 실험: 기존 개발 원본과 별도 R·C 조합으로 잘린 파형의 오판독 검사
+결과는 results/ 폴더에 다시 쓰인다(summary_final.md, lab_summary.md, boundary_holdout.md 등).
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ STEPS = (
     ("합성 실험(개발용 6개)", [PYTHON, "src/run_experiments.py", "--set", "dev"]),
     ("합성 실험(최종 12개)", [PYTHON, "src/run_experiments.py", "--set", "final"]),
     ("실측 사진 실험(3장)", [PYTHON, "src/run_lab.py"]),
+    ("경계 조건 실험(개발·독립 검증)", [PYTHON, "src/run_boundary.py"]),
 )
 
 
@@ -35,7 +37,8 @@ def main() -> None:
         print(f"\n[{number}/{len(STEPS)}] {name}: python {' '.join(command[1:])}", flush=True)
         subprocess.run(command, cwd=ROOT, env=env, check=True)
     minutes = (time.perf_counter() - started) / 60
-    print(f"\n완료({minutes:.1f}분): results/summary_final.md, results/lab_summary.md를 확인하세요.")
+    print(f"\n완료({minutes:.1f}분): results/summary_final.md, results/lab_summary.md, "
+          "results/boundary_holdout.md를 확인하세요.")
 
 
 if __name__ == "__main__":
