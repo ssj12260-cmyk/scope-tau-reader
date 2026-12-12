@@ -108,12 +108,15 @@ def select_tau(rules: ReliabilityRules, t: np.ndarray, v: np.ndarray, t_start: f
         return TauSelection(reason="최종 전압 자유 적합에서 유효한 시정수를 얻을 수 없음")
 
     window = float(t[-1] - t_start)
+    # 1 - exp(-T/τ)가 90%에 이르는 최소 길이. 이 검사를 통과해도 끝전압 가정의 영향은 남는다.
     span = window / free_tau
     if span < rules.min_model_span:
         return TauSelection(reason=f"자유 적합 기준 관측 길이 {span:.2f}τ < {rules.min_model_span:.2f}τ")
     if abs(tail_tau / free_tau - 1) <= limit:
         return TauSelection(tail_tau, "tail_fit")
 
+    # 같은 사진의 마지막 20%를 제외해도 자유 종점 τ가 유지되는지 본다.
+    # 시간 범위를 줄인 민감도 검사이므로 정답 오차나 독립 표본의 신뢰구간을 뜻하지 않는다.
     prefix = t <= t_start + rules.prefix_fraction * window
     if np.count_nonzero(prefix) < MIN_PREFIX_SAMPLES:
         return TauSelection(reason="앞부분 표본이 부족해 자유 적합 안정성을 확인할 수 없음")
