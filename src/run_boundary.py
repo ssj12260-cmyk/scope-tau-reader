@@ -22,7 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from make_dataset import ROOT, SETS, analysis_config, set_specs
-from scopetau import synth
+from scopetau import result_paths, synth
 from scopetau.analysis import AnalysisConfig, analyze, analyze_segment
 from scopetau.evaluate import TOLERANCE_PCT, rel_err_pct, write_rows
 from scopetau.reliability import DEFAULT_RULES
@@ -206,15 +206,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="잘린 합성 화면의 경계 조건 평가")
     parser.add_argument("--set", choices=(*SPLITS, "all"), default="all")
     args = parser.parse_args()
-    out = ROOT / "results"
-    out.mkdir(parents=True, exist_ok=True)
+    result_paths.prepare_directories()
     for split in (SPLITS if args.set == "all" else (args.set,)):
         rows = evaluate_split(split)
-        write_rows(rows, out / f"boundary_{split}.csv")
-        summary = out / f"boundary_{split}.md"
+        write_rows(rows, result_paths.TABLES / f"boundary_{split}.csv")
+        summary = result_paths.SUMMARIES / f"boundary_{split}.md"
         write_summary(rows, split, summary)
         if split == "holdout":
-            draw_holdout(rows, out / "boundary_holdout.png")
+            draw_holdout(rows, result_paths.BOUNDARY_PLOT)
         print(f"{split}: {len(rows)}건 평가, {summary.relative_to(ROOT)} 저장", flush=True)
 
 

@@ -18,6 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+from scopetau import result_paths  # noqa: E402
 from scopetau.analysis import (STATUS_READ, AnalysisConfig, AnalysisResult,  # noqa: E402
                                SegmentResult, analyze, load_image)
 from scopetau.lab import (CursorCheck, LabReference, MonteCarloResult, PeriodCheck,  # noqa: E402
@@ -28,10 +29,9 @@ from scopetau.reliability import DEFAULT_RULES  # noqa: E402
 from scopetau.report import (draw_overlay, use_korean_font, write_result_json,  # noqa: E402
                              write_trace_csv)
 
-LAB_DIR = Path("data/lab")
+LAB_DIR = result_paths.ROOT / "data" / "lab"
 PHOTOS = ("clamper_R100", "clamper_R1k", "clamper_R100k")
-RESULTS_DIR = Path("results")
-DETAIL_DIR = RESULTS_DIR / "lab"
+DETAIL_DIR = result_paths.LAB
 
 MC_RUNS = 50
 MC_SEED = 2026
@@ -513,13 +513,15 @@ def write_summary(reports: list[PhotoReport], reference: LabReference, path: Pat
     lines += tau_section(reports)
     lines += final_voltage_section(reports)
     lines += monte_carlo_section(reports)
-    lines += ["그림: `lab_tau_vs_reference.png`(τ와 기준 범위), `lab_monte_carlo.png`(대응점 흔들기), "
-              "`lab/<사진>_overlay.png`(추적 결과), `lab/<사진>_grid_check.png`(격자 교차점)", ""]
+    lines += [f"[실측 τ와 기준 범위](../{result_paths.LAB_PLOT.name}) · "
+              "[대응점 흔들기](../figures/lab_monte_carlo.png) · "
+              "[사진별 추적선과 격자 교차점](../lab/)", ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def main() -> None:
     reference = LabReference.load(LAB_DIR / "reference.json")
+    result_paths.prepare_directories()
     reports = []
     for name in PHOTOS:
         image, report = analyze_photo(name, reference)
@@ -529,17 +531,16 @@ def main() -> None:
             print(f"[{name}] {seg.label}: {seg.status}, 확정 τ = {fmt_tau(seg.reported_tau)}, "
                   f"기준 범위 {fmt_tau(report.band.low)} ~ {fmt_tau(report.band.high)}")
 
-    RESULTS_DIR.mkdir(exist_ok=True)
-    write_csv(segment_rows(reports), RESULTS_DIR / "lab_segments.csv")
-    write_csv(axis_check_rows(reports), RESULTS_DIR / "lab_axis_checks.csv")
-    plot_tau_vs_reference(reports, RESULTS_DIR / "lab_tau_vs_reference.png")
+    write_csv(segment_rows(reports), result_paths.TABLES / "lab_segments.csv")
+    write_csv(axis_check_rows(reports), result_paths.TABLES / "lab_axis_checks.csv")
+    plot_tau_vs_reference(reports, result_paths.LAB_PLOT)
     read = [(rep, seg) for rep in reports for seg in rep.read_segments()]
     if read:
-        plot_monte_carlo(*read[0], RESULTS_DIR / "lab_monte_carlo.png")
-    write_summary(reports, reference, RESULTS_DIR / "lab_summary.md")
+        plot_monte_carlo(*read[0], result_paths.FIGURES / "lab_monte_carlo.png")
+    write_summary(reports, reference, result_paths.SUMMARIES / "lab_summary.md")
     print("\n".join(criteria_section(reports)))
-    print(f"저장: {RESULTS_DIR / 'lab_summary.md'}, lab_segments.csv, lab_axis_checks.csv, 그림 2개, "
-          f"{DETAIL_DIR}/")
+    print("실측 요약은 results/summaries/lab_summary.md, 구간과 축 보정 결과는 results/tables/, "
+          "사진별 추적 결과는 results/lab/에 저장했습니다.")
 
 
 if __name__ == "__main__":

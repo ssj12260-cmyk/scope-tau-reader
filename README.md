@@ -15,6 +15,10 @@
 | 실측 사진(클램퍼 출력 3장, 6구간) | 판독 1구간 τ = 130.6 µs(자유 종점 적합), 기준 범위 88.3~162.9 µs 안 · 나머지 5구간은 이론 기대대로 보류 |
 | 축 보정 독립 검사(실측) | 사각파 주기 오차 최대 0.59%, 커서 ΔY 오차 최대 0.76% |
 
+**대표 그래프**　[01 추정법별 오차 비교](results/01_추정법별_오차_비교.png) · [02 실측 시정수와 기준 범위](results/02_실측_시정수와_기준_범위.png) · [03 판독 규칙 개선 전후](results/03_판독_규칙_개선_전후.png)
+
+**실행 캡처**　[04 실측 분석 실행 화면](results/04_실측_분석_실행_화면.png) · [05 단위 시험 실행 화면](results/05_단위_시험_실행_화면.png)
+
 ---
 
 ## 1. 주제와 연계 강의
@@ -54,7 +58,11 @@ TP_2022104265_손승재/
 │  ├─ synthetic/dev, final/  합성 화면(PNG)과 분석 설정(JSON). 정답은 없음
 │  ├─ truth/dev, final/      정답 τ와 RK4 전압 배열(평가 코드만 읽음)
 │  └─ lab/                   실측 사진 3장(화면 부분만), 분석 설정, 기준 정보(reference.json)
-├─ results/                  결과 표·그래프·오버레이·실행 화면 캡처(6장 참고)
+├─ results/                  01~03 대표 그래프, 04~05 실행 화면 캡처
+│  ├─ summaries/             합성·실측·관측 길이 실험 요약(Markdown)
+│  ├─ tables/                조건별 측정값과 판정 내역(CSV)
+│  ├─ figures/               추가 그래프와 합성 파형 추적 그림
+│  └─ lab/                   실측 사진별 격자·추적 그림, 판정 JSON, 파형 CSV
 ├─ slides/발표자료.pdf         발표자료
 ├─ video/
 │  ├─ 발표영상.mp4             발표 영상(실행 데모 포함)
@@ -108,6 +116,7 @@ python src/suggest_grid.py data/lab/clamper_R100k.json --corners 46,44 1013,44 1
 ```
 
 - `run_all.py`는 시험·합성·실측·경계 분석 결과를 다시 만든다. 실측 사진의 격자 확인 그림 3장은 위의 `suggest_grid.py` 명령으로 재생성한다.
+- 04·05번은 PowerShell에서 직접 캡처한 실행 화면으로, 재실행해도 그대로 남는다.
 - 제출 수치의 기준 환경은 Windows 11, Python 3.10.5와 `requirements.txt`에 고정한 버전이다. 난수 시드는 고정했다. 다른 환경에서 비교할 때는 먼저 판독·보류 건수와 허용오차(±5%)를 확인하고, 진단값의 소수점과 그림 파일은 별도로 비교한다.
 - 그래프는 Windows의 맑은 고딕을 사용한다. 다른 OS에서 한글이 네모로 보이면 설치된 한글 글꼴 이름을 [글꼴 설정 함수](src/scopetau/report.py)의 `font.family` 첫 항목에 지정하고 그래프를 다시 생성한다.
 - 출력을 파일로 돌릴 때(`> log.txt`) 한글·기호가 깨지면 먼저 `set PYTHONIOENCODING=utf-8`(cmd) 또는
@@ -168,7 +177,7 @@ for segment in result.segments:
 
 4. **1τ에서 잘린 화면을 끝까지 관측했다고 여기면 왜 약 0.51τ인가?** 실제 변화폭을 1로 놓으면 1τ의 전압 변화는 `a = 1−exp(−1) ≈ 0.6321`이다. 이 끝값의 63.2%를 찾으면 실제 목표 높이는 `a² ≈ 0.3996`이다. 따라서 `1−exp(−t/τ) = a²`를 풀면 `t/τ ≈ 0.5101`이다. 손계산은 마지막 한 점을 쓰고, 사진 판독기는 끝부분 뒤쪽 절반의 중앙값을 써서 합성 사진의 진단 평균은 0.490τ였다. [손계산 회귀시험](src/tests/test_estimate.py)
 
-5. **3τ·4τ의 오판독 48건은 어느 분기에서 고쳐졌는가?** `T/τfree ≥ ln(10) ≈ 2.303`은 단일 지수 모델이 전체 변화의 90% 이상 진행했는지 보는 첫 검사다. 독립 세트의 해당 48건은 이를 통과했다. 고정·자유 종점 추정 차이가 5%를 넘었고, 앞 80%와 전체의 자유 적합은 5% 이내로 일치했다. 그 결과 48건 모두 `free_fit`으로 판독을 유지했다. 두 적합의 일치는 같은 사진 안에서의 안정성 지표이며, 실제 τ에 대한 오차 보증은 아니다. [판독 함수](src/scopetau/reliability.py) · [조건별 판정](results/boundary_holdout.csv)
+5. **3τ·4τ의 오판독 48건은 어느 분기에서 고쳐졌는가?** `T/τfree ≥ ln(10) ≈ 2.303`은 단일 지수 모델이 전체 변화의 90% 이상 진행했는지 보는 첫 검사다. 독립 세트의 해당 48건은 이를 통과했다. 고정·자유 종점 추정 차이가 5%를 넘었고, 앞 80%와 전체의 자유 적합은 5% 이내로 일치했다. 그 결과 48건 모두 `free_fit`으로 판독을 유지했다. 두 적합의 일치는 같은 사진 안에서의 안정성 지표이며, 실제 τ에 대한 오차 보증은 아니다. [판독 함수](src/scopetau/reliability.py) · [조건별 판정](results/tables/boundary_holdout.csv)
 
 6. **Euler와 RK4 그래프의 기울기는 왜 약 1과 4인가?** 같은 시간 구간에서 간격 `h`를 줄일 때 두 방법의 누적 오차는 각각 `O(h)`, `O(h⁴)`다. 따라서 간격을 절반으로 줄이면 오차는 약 1/2, 1/16이 된다. 그래프는 합성 파형 생성기를 검증하기 위해 각 시각의 수치해를 RC 해석해와 비교한 최대 오차를 양대수 축에 그린 것이다. [적분기](src/scopetau/synth.py) · [그래프 생성](src/scopetau/plots.py)
 
@@ -177,7 +186,7 @@ for segment in result.segments:
 
 ### 6.1 합성 화면
 
-최종 원본 12개 × 6조건 = 72건 · 요약 [`results/summary_final.md`](results/summary_final.md)
+최종 원본 12개 × 6조건 = 72건 · [최종 요약](results/summaries/summary_final.md) · [조건별 결과](results/tables/final_cases.csv) · [개발용 요약](results/summaries/summary_dev.md) · [개발용 결과](results/tables/dev_cases.csv)
 
 **계획서 성공 기준**
 
@@ -200,22 +209,22 @@ for segment in result.segments:
 - 보류된 화면의 63.2% 진단값은 평균 0.490τ로 손계산 0.510τ와 가까웠다.
 - 정상 화면 추적선의 정규화 RMSE는 평균 0.11%였다.
 
-**그래프** (`results/`)
+**합성 화면 분석 그래프와 파형 추적 결과**
 
 | 파일 | 내용 |
 |---|---|
-| [tau_error_normal_and_jitter.png](results/tau_error_normal_and_jitter.png) | 정상·흔들림 조건의 원본별 τ 오차 |
-| [jitter_paired_comparison.png](results/jitter_paired_comparison.png) | 흔들림 조건에서 두 방법의 쌍별 비교 |
-| [method_error_summary.png](results/method_error_summary.png) | 방법별 오차 요약 |
-| [truncation_hold_outcomes.png](results/truncation_hold_outcomes.png) | 잘린 화면의 판독·보류 결과 |
-| [timescale_input_error_check.png](results/timescale_input_error_check.png) | 시간 눈금 오입력 검산 |
-| [generator_rk4_vs_euler.png](results/generator_rk4_vs_euler.png) | 생성기 검증(RK4·Euler 오차 차수) |
-| [dev_settle_threshold.png](results/dev_settle_threshold.png) | 개발용 자료로 정한 보류 임계값 |
-| [overlay_synthetic_normal.png](results/overlay_synthetic_normal.png), [overlay_synthetic_truncated.png](results/overlay_synthetic_truncated.png) | 합성 화면 위 추적선(정상·잘림) |
+| [tau_error_normal_and_jitter.png](results/figures/tau_error_normal_and_jitter.png) | 정상·흔들림 조건의 원본별 τ 오차 |
+| [01_추정법별_오차_비교.png](results/01_추정법별_오차_비교.png) | 흔들림 조건에서 두 방법의 쌍별 비교 |
+| [method_error_summary.png](results/figures/method_error_summary.png) | 방법별 오차 요약 |
+| [truncation_hold_outcomes.png](results/figures/truncation_hold_outcomes.png) | 잘린 화면의 판독·보류 결과 |
+| [timescale_input_error_check.png](results/figures/timescale_input_error_check.png) | 시간 눈금 오입력 검산 |
+| [generator_rk4_vs_euler.png](results/figures/generator_rk4_vs_euler.png) | 생성기 검증(RK4·Euler 오차 차수) |
+| [dev_settle_threshold.png](results/figures/dev_settle_threshold.png) | 개발용 자료로 정한 보류 임계값 |
+| [overlay_synthetic_normal.png](results/figures/overlay_synthetic_normal.png), [overlay_synthetic_truncated.png](results/figures/overlay_synthetic_truncated.png) | 합성 화면 위 추적선(정상·잘림) |
 
 ### 6.2 실측 사진 (클램퍼 출력 3장)
 
-요약 [`results/lab_summary.md`](results/lab_summary.md)
+[실측 요약](results/summaries/lab_summary.md) · [구간별 판정](results/tables/lab_segments.csv) · [축 보정 검사](results/tables/lab_axis_checks.csv)
 
 **자료**
 - 출처: 2024학년도 2학기 전자회로실험 '실험 6 클램퍼 회로' 결과보고서(선배 제공)의 오실로스코프 사진 3장과 실험 조건(회로 구성, 입력 파형, R의 DMM 측정값, C 공칭값).
@@ -262,17 +271,18 @@ for segment in result.segments:
 - R100_하강1에서 앞 80%만 다시 적합한 값은 129.1 µs로, 전체 자유 적합값과 약 1.1% 차이였다.
 - 실측 τ의 독립 정답은 없으므로, 이 사례에서는 기준 범위와의 일치만 평가할 수 있다.
 
-**그래프** (`results/`)
-- [lab_tau_vs_reference.png](results/lab_tau_vs_reference.png): 구간·방법별 τ와 기준 범위
-- [lab_monte_carlo.png](results/lab_monte_carlo.png): 대응점 흔들기
-- `lab/<사진>_overlay.png`: 원본 위 추적선·맞춘 곡선
-- `lab/<사진>_grid_check.png`: 찾은 격자선·교차점
+**실측 그래프와 사진별 결과**
+
+- [02_실측_시정수와_기준_범위.png](results/02_실측_시정수와_기준_범위.png): 구간·방법별 τ와 기준 범위
+- [lab_monte_carlo.png](results/figures/lab_monte_carlo.png): 대응점 흔들기
+- 원본 위 추적선과 적합 곡선　[R100](results/lab/clamper_R100_overlay.png) · [R1k](results/lab/clamper_R1k_overlay.png) · [R100k](results/lab/clamper_R100k_overlay.png)
+- 검출한 격자선과 교차점　[R100](results/lab/clamper_R100_grid_check.png) · [R1k](results/lab/clamper_R1k_grid_check.png) · [R100k](results/lab/clamper_R100k_grid_check.png)
 
 ### 6.3 잘린 파형에서 최종값을 신뢰할 수 있는가
 
 **문제 발견** (발견 세트: 최종 원본 12개)
 - 처음 개발한 프로그램은 최종 12개 원본을 3τ·4τ로 잘라도(잡음 0·1 px, 길이마다 24건) 모두 판독했다.
-- 고정 종점 추정은 정답보다 3τ에서 12.67~14.09%, 4τ에서 5.10~6.37% 작았다(`python src/run_boundary.py --set final` → `results/boundary_final.md`).
+- 고정 종점 추정은 정답보다 3τ에서 12.67~14.09%, 4τ에서 5.10~6.37% 작았다(`python src/run_boundary.py --set final` → `results/summaries/boundary_final.md`).
 - 원인: 파형의 꼬리가 완만해 보여도 잘린 끝점은 실제 최종 전압보다 시작 전압 쪽에 가깝다. 끝점 근처의 기울기만 검사하면 미정착을 놓칠 수 있다.
 - 이 세트는 문제를 찾고 규칙을 고치는 데 썼으므로 아래 독립 검증과 따로 센다.
 
@@ -296,16 +306,16 @@ for segment in result.segments:
 - 4.5τ에서는 고정 종점값이 정답보다 2.85~4.60% 작았지만, 자유 종점값과의 차이가 5% 이내라 고정 종점값을 그대로 확정했다. 두 적합의 일치 기준(5%)이 허용오차(5%)와 같아서, 확정값의 오차가 5% 가까이 남을 수 있다.
 - 두 적합은 같은 사진을 사용하므로 5% 일치 기준을 오차 보증이나 신뢰구간으로 해석할 수 없다. 이 결과는 단일 지수 합성 파형과 시험한 잡음·해상도 범위에 한한다.
 
-[길이별 결과](results/boundary_holdout.md) · [조건별 입력과 추정치](results/boundary_holdout.csv) · [판독률과 오판독 그래프](results/boundary_holdout.png) · [발견 세트 결과](results/boundary_final.md) · [개발 세트 결과](results/boundary_dev.md)
+[길이별 결과](results/summaries/boundary_holdout.md) · [조건별 입력과 추정치](results/tables/boundary_holdout.csv) · [판독률과 오판독 그래프](results/03_판독_규칙_개선_전후.png) · [발견 세트 결과](results/summaries/boundary_final.md) · [개발 세트 결과](results/summaries/boundary_dev.md)
 
 ### 6.4 실행 화면 캡처
 
-Windows PowerShell 창에서 4장의 명령을 그대로 실행한 화면이다.
+Windows PowerShell에서 4절의 명령을 실행한 화면이다.
 
 | 파일 | 실행 명령 | 화면에서 확인할 내용 |
 |---|---|---|
-| [capture_analyze_lab_photos.png](results/capture_analyze_lab_photos.png) | `python src/analyze.py data/lab/clamper_<R>.json --out results/demo` (R100, R1k, R100k) | 사진 3장의 축 보정 잔차, R100_하강1 판독 τ = 0.1306 ms, 나머지 5구간의 보류 사유(미정착 6.6%·9.5%·11.0%, 변화 0.10·0.14칸) |
-| [capture_unit_tests_passed.png](results/capture_unit_tests_passed.png) | `python -m unittest discover -s src/tests -t src -v` | 단위·회귀 시험 35개 모두 통과(`OK`) |
+| [04_실측_분석_실행_화면.png](results/04_실측_분석_실행_화면.png) | `python src/analyze.py data/lab/clamper_<R>.json --out results/demo` (R100, R1k, R100k) | 사진 3장의 축 보정 잔차, R100_하강1 판독 τ = 0.1306 ms, 나머지 5구간의 보류 사유(미정착 6.6%·9.5%·11.0%, 변화 0.10·0.14칸) |
+| [05_단위_시험_실행_화면.png](results/05_단위_시험_실행_화면.png) | `python -m unittest discover -s src/tests -t src -v` | 단위·회귀 시험 35개 모두 통과(`OK`) |
 
 ## 7. 분석과 고찰
 
@@ -343,12 +353,12 @@ Windows PowerShell 창에서 4장의 명령을 그대로 실행한 화면이다.
 - 흔들기 전 이 구간의 두 적합은 6.0% 달라 채택 경계(5%) 바로 바깥에 있었다.
 - 대응점을 흔들면 차이가 5% 안으로 들어오는 시행이 생기고, 그때는 고정 종점값을 확정한다. 99개 조건에서 3회(평균 124.7 µs), 네 모서리 조건에서 13회(평균 123.7 µs)였다.
 - 나머지 시행은 자유 종점값을 택했고, 그 값만 보면 130.1 ± 0.5 µs(0.4%), 130.4 ± 1.6 µs(1.3%)였다.
-- 따라서 표준편차 1.1%·3.0%의 대부분은 좌표 오차가 τ를 직접 흔든 결과가 아니라, 채택 방법이 약 5% 떨어진 두 값 사이에서 바뀐 결과다. 확정 τ의 편차 제곱합 가운데 채택 방법 사이의 차이가 차지하는 몫은 85%와 61%였다(`lab_summary.md` 4절, `lab_monte_carlo.png`에서 빗금 막대가 고정 종점 채택 시행).
+- 따라서 표준편차 1.1%·3.0%의 대부분은 좌표 오차가 τ를 직접 흔든 결과가 아니라, 채택 방법이 약 5% 떨어진 두 값 사이에서 바뀐 결과다. 확정 τ의 편차 제곱합 가운데 채택 방법 사이의 차이가 차지하는 몫은 85%와 61%였다([실측 요약 4절](results/summaries/lab_summary.md), [대응점 흔들기 그래프](results/figures/lab_monte_carlo.png)에서 빗금 막대가 고정 종점 채택 시행).
 - 선택 규칙이 경계에서 불연속이라 생기는 현상이므로, 경계 근처의 사진은 두 값을 함께 보고하는 편이 정직하다.
 
 **고정 종점법의 주요 오차 원인**
 - 99개 조건에서 시작 전압이 −4.96~−4.75 V로 달라졌고, 시작 전압과 추정 τ의 상관계수는 0.90이었다.
-- 급변선 바로 뒤의 첫 픽셀을 어디에서 읽느냐가 이 방법의 주요 오차 원인이다. 조건별 결과는 [실측 요약 4절](results/lab_summary.md)에 있다.
+- 급변선 바로 뒤의 첫 픽셀을 어디에서 읽느냐가 이 방법의 주요 오차 원인이다. 조건별 결과는 [실측 요약 4절](results/summaries/lab_summary.md)에 있다.
 
 ### 7.5 실패 사례와 원인
 

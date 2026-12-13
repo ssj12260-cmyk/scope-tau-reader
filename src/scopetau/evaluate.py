@@ -111,7 +111,7 @@ def criterion_normal(rows: list[dict]) -> Criterion:
     mean_nrmse = np.mean([r["trace_nrmse_pct"] for r in normal])
     return Criterion(
         "1. 정상 화면", f"{len(normal)}개 중 {len(normal) - 1}개 이상 전체 곡선법 오차 5% 이내",
-        f"{len(good)}/{len(normal)}개 (최대 |오차| {worst:.2f}%, "
+        f"{len(good)}/{len(normal)}개 (최대 절대오차 {worst:.2f}%, "
         f"추적선 정규화 RMSE 평균 {mean_nrmse:.2f}%)",
         len(good) >= len(normal) - 1)
 
@@ -145,7 +145,7 @@ def criterion_jitter(rows: list[dict]) -> Criterion:
     s = jitter_summary(rows)
     return Criterion(
         "2. 두 방법 비교(흔들림 σ = 1픽셀)", "파형별 오차·쌍별 차이·더 정확한 원본 수 보고(승패는 기준 아님)",
-        f"평균 |오차| 63.2%법 {s['mean_abs_632']:.2f}%, 전체 곡선법 {s['mean_abs_fit']:.2f}% · "
+        f"평균 절대오차 63.2%법 {s['mean_abs_632']:.2f}%, 전체 곡선법 {s['mean_abs_fit']:.2f}% · "
         f"전체 곡선법이 더 정확한 원본 {s['case_wins_fit']}/{s['n_cases']}개 "
         f"(실행 {s['run_wins_fit']}/{s['n_runs']}회)",
         True)

@@ -35,8 +35,8 @@ def main() -> None:
         subprocess.run(command, cwd=ROOT, env=env, check=True)
         print(f"  → {time.perf_counter() - step_started:.0f}초", flush=True)
     minutes = (time.perf_counter() - started) / 60
-    print(f"\n완료({minutes:.1f}분): results/summary_final.md, results/lab_summary.md, "
-          "results/boundary_holdout.md를 확인하세요.")
+    print(f"\n완료({minutes:.1f}분). results/summaries/에서 summary_final.md, lab_summary.md, "
+          "boundary_holdout.md를 확인하세요.")
 
 
 if __name__ == "__main__":
